@@ -18,38 +18,60 @@ func drawIcon() {
     let squircle = rounded(NSRect(x: 100, y: 100, width: 824, height: 824), 185)
     NSGradient(starting: color(0x2C2C2E), ending: color(0x0E0E10))!.draw(in: squircle, angle: -90)
 
-    let back = NSRect(x: 230, y: 400, width: 400, height: 300)
-    let front = NSRect(x: 394, y: 270, width: 400, height: 300)
+    let glyph = NSRect(x: 240, y: 334, width: 544, height: 348)
+    let scale: CGFloat = 1.18
+    let transform = NSAffineTransform()
+    transform.translateX(by: 512, yBy: 512)
+    transform.scale(by: scale)
+    transform.translateX(by: -glyph.midX, yBy: -glyph.midY)
+    transform.concat()
+    drawCards(ink: .white)
+}
 
-    let backPath = rounded(back, 44)
-    color(0xFFFFFF, 0.35).setStroke()
-    backPath.lineWidth = 36
-    backPath.stroke()
+/// Same shape as CardsIcon.draw(ink:) in Sources/AppHop/CardsIcon.swift (menu bar icon): keep the two in sync.
+func drawCards(ink: NSColor) {
+    let context = NSGraphicsContext.current!.cgContext
+    let card = NSRect(x: 344, y: 380, width: 380, height: 280)
+    let pivot = NSPoint(x: 534, y: 210)
 
-    color(0x0E0E10).setFill()
-    rounded(front.insetBy(dx: -28, dy: -28), 66).fill()
-    color(0xFFFFFF).setFill()
-    rounded(front, 44).fill()
-    color(0x1C1C1E).setFill()
-    for index in 0..<3 {
-        NSBezierPath(ovalIn: NSRect(x: front.minX + 36 + CGFloat(index) * 44, y: front.maxY - 58, width: 26, height: 26)).fill()
+    func rotation(_ angle: CGFloat) -> NSAffineTransform {
+        let transform = NSAffineTransform()
+        transform.translateX(by: pivot.x, yBy: pivot.y)
+        transform.rotate(byDegrees: angle)
+        transform.translateX(by: -pivot.x, yBy: -pivot.y)
+        return transform
+    }
+    func cardPath(_ angle: CGFloat, outset: CGFloat = 0) -> NSBezierPath {
+        let path = rounded(card.insetBy(dx: -outset, dy: -outset), outset < 0 ? 30 : 54 + outset)
+        path.transform(using: rotation(angle) as AffineTransform)
+        return path
+    }
+    func knockOut(_ draw: () -> Void) {
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current?.compositingOperation = .destinationOut
+        NSColor.black.setFill()
+        draw()
+        NSGraphicsContext.restoreGraphicsState()
     }
 
-    let arrow = NSBezierPath()
-    arrow.move(to: NSPoint(x: 300, y: 330))
-    arrow.curve(to: NSPoint(x: 330, y: 205), controlPoint1: NSPoint(x: 250, y: 280), controlPoint2: NSPoint(x: 260, y: 220))
-    arrow.lineWidth = 34
-    arrow.lineCapStyle = .round
-    color(0x0A84FF).setStroke()
-    arrow.stroke()
-    let head = NSBezierPath()
-    head.move(to: NSPoint(x: 380, y: 195))
-    head.line(to: NSPoint(x: 312, y: 160))
-    head.line(to: NSPoint(x: 318, y: 245))
-    head.close()
-    color(0x0A84FF).setFill()
-    head.fill()
+    context.beginTransparencyLayer(auxiliaryInfo: nil)
+    let layers: [(alpha: CGFloat, angle: CGFloat)] = [(0.25, 16), (0.55, 4), (1, -9)]
+    for (index, layer) in layers.enumerated() {
+        if index > 0 { knockOut { cardPath(layer.angle, outset: 24).fill() } }
+        ink.withAlphaComponent(layer.alpha).setFill()
+        cardPath(layer.angle).fill()
+    }
+    knockOut { cardPath(-9, outset: -52).fill() }
+    ink.setFill()
+    NSGraphicsContext.saveGraphicsState()
+    rotation(-9).concat()
+    for index in 0..<3 {
+        NSBezierPath(ovalIn: NSRect(x: card.minX + 74 + CGFloat(index) * 44, y: card.maxY - 106, width: 32, height: 32)).fill()
+    }
+    NSGraphicsContext.restoreGraphicsState()
+    context.endTransparencyLayer()
 }
+
 func png(size: Int) -> Data {
     let rep = NSBitmapImageRep(
         bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size, bitsPerSample: 8, samplesPerPixel: 4,

@@ -84,11 +84,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private static func statusIcon() -> NSImage {
+        let bounds = CardsIcon.bounds
+        let scale = 16 / bounds.height
+        let size = NSSize(width: (bounds.width * scale).rounded(.up), height: 18)
+        let image = NSImage(size: size, flipped: false) { _ in
+            let transform = NSAffineTransform()
+            transform.translateX(by: size.width / 2 - bounds.midX * scale, yBy: size.height / 2 - bounds.midY * scale)
+            transform.scale(by: scale)
+            transform.concat()
+            CardsIcon.draw(ink: .black)
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+
     private func setupStatusItem() {
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        let image = NSImage(systemSymbolName: "rectangle.on.rectangle", accessibilityDescription: "AppHop")
-        image?.isTemplate = true
-        item.button?.image = image
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        item.button?.image = Self.statusIcon()
+        item.button?.image?.accessibilityDescription = "AppHop"
 
         let menu = NSMenu()
         let settingsItem = NSMenuItem(title: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
