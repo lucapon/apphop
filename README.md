@@ -21,7 +21,7 @@ A keyboard-driven window switcher for the macOS menu bar. Hold **⌥** and press
 | ← → ↑ ↓ | Move through windows |
 | Release ⌥, ↩ or Space | Switch to the selected window |
 | 1 … 9 | Switch to the window with that number |
-| W | Close the window, and quit the app if it was its last one |
+| W | Close the window |
 | M | Minimize or restore the window |
 | H | Hide or show the app |
 | Q | Quit the app |

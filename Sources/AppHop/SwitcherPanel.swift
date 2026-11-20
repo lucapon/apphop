@@ -27,7 +27,7 @@ private struct Metrics {
 }
 
 enum SwitcherCellAction {
-    case close, minimize
+    case close, minimize, quit
 }
 
 /// Floating panel that shows the windows without taking the focus from the frontmost app.
@@ -242,8 +242,7 @@ private final class ItemCell: NSView {
     private let iconView = NSImageView()
     private let label = NSTextField(labelWithString: "")
     private let badges = NSStackView()
-    private let closeButton = CellButton(symbol: "xmark", tooltip: "Close")
-    private let minimizeButton: CellButton
+    private let buttons: [(action: SwitcherCellAction, view: CellButton)]
     private var numberBadge: Badge?
 
     var isSelected = false {
@@ -251,16 +250,14 @@ private final class ItemCell: NSView {
             layer?.backgroundColor = isSelected ? NSColor.white.withAlphaComponent(0.2).cgColor : nil
             layer?.borderColor = isSelected ? NSColor.white.withAlphaComponent(0.25).cgColor : nil
             layer?.borderWidth = isSelected ? 1 : 0
-            closeButton.isHidden = !isSelected
-            minimizeButton.isHidden = !isSelected
+            buttons.forEach { $0.view.isHidden = !isSelected }
             if !isSelected { hoveredAction = nil }
         }
     }
 
     var hoveredAction: SwitcherCellAction? {
         didSet {
-            closeButton.isHighlighted = hoveredAction == .close
-            minimizeButton.isHighlighted = hoveredAction == .minimize
+            buttons.forEach { $0.view.isHighlighted = $0.action == hoveredAction }
         }
     }
 
@@ -269,9 +266,16 @@ private final class ItemCell: NSView {
         self.windowID = item.windowID
         self.metrics = metrics
         self.icon = item.app.icon
-        minimizeButton = item.isMinimized
-            ? CellButton(symbol: "plus", tooltip: "Restore")
-            : CellButton(symbol: "minus", tooltip: "Minimize")
+        var buttons: [(action: SwitcherCellAction, view: CellButton)] = [
+            (.close, CellButton(.close, symbol: "xmark", tooltip: "Close")),
+            (.minimize, item.isMinimized
+                ? CellButton(.minimize, symbol: "plus", tooltip: "Restore")
+                : CellButton(.minimize, symbol: "minus", tooltip: "Minimize")),
+        ]
+        if item.ownWindow == nil {
+            buttons.insert((.quit, CellButton(.quit, symbol: "power", tooltip: "Quit \(item.appName)")), at: 0)
+        }
+        self.buttons = buttons
         super.init(frame: frame)
         wantsLayer = true
         layer?.cornerRadius = 10
@@ -285,14 +289,13 @@ private final class ItemCell: NSView {
         for badge in Self.badges(for: item) {
             badges.addArrangedSubview(badge)
         }
-        [thumbnailView, iconView, label, badges, closeButton, minimizeButton].forEach(addSubview)
+        ([thumbnailView, iconView, label, badges] + buttons.map(\.view)).forEach(addSubview)
         if let number {
             let badge = Badge(text: "\(number)", tooltip: "Press \(number)", subtle: true)
             numberBadge = badge
             addSubview(badge)
         }
-        closeButton.isHidden = true
-        minimizeButton.isHidden = true
+        buttons.forEach { $0.view.isHidden = true }
 
         let inset = metrics.inset
         switch metrics.style {
@@ -323,9 +326,7 @@ private final class ItemCell: NSView {
 
     func action(at point: NSPoint) -> SwitcherCellAction? {
         guard isSelected else { return nil }
-        if closeButton.frame.insetBy(dx: -2, dy: -2).contains(point) { return .close }
-        if minimizeButton.frame.insetBy(dx: -2, dy: -2).contains(point) { return .minimize }
-        return nil
+        return buttons.first { $0.view.frame.insetBy(dx: -2, dy: -2).contains(point) }?.action
     }
 
     private func layoutNumber() {
@@ -342,8 +343,9 @@ private final class ItemCell: NSView {
             ? NSPoint(x: thumbnailArea.minX + 4, y: thumbnailArea.minY + 4)
             : NSPoint(x: 4, y: 4)
         let side = CellButton.side
-        closeButton.frame = NSRect(x: origin.x, y: origin.y, width: side, height: side)
-        minimizeButton.frame = NSRect(x: origin.x + side + 4, y: origin.y, width: side, height: side)
+        for (offset, button) in buttons.enumerated() {
+            button.view.frame = NSRect(x: origin.x + CGFloat(offset) * (side + 6), y: origin.y, width: side, height: side)
+        }
     }
 
     override var isFlipped: Bool { true }
@@ -408,19 +410,38 @@ private final class ItemCell: NSView {
 private final class CellButton: NSView {
     static let side: CGFloat = 16
     private let image = NSImageView()
+    private let fill: NSColor
+    private let hoverFill: NSColor
 
-    init(symbol: String, tooltip: String) {
+    init(_ action: SwitcherCellAction, symbol: String, tooltip: String) {
+        let (fill, stroke, symbolColor): (NSColor, NSColor, NSColor) = switch action {
+        case .quit: (
+            NSColor(srgbRed: 0.74, green: 0.32, blue: 1, alpha: 1),
+            NSColor(srgbRed: 0.62, green: 0.23, blue: 0.88, alpha: 1),
+            NSColor(srgbRed: 0.25, green: 0, blue: 0.4, alpha: 1)
+        )
+        case .close: (
+            NSColor(srgbRed: 1, green: 0.373, blue: 0.337, alpha: 1),
+            NSColor(srgbRed: 0.886, green: 0.243, blue: 0.216, alpha: 1),
+            NSColor(srgbRed: 0.302, green: 0, blue: 0, alpha: 1)
+        )
+        case .minimize: (
+            NSColor(srgbRed: 1, green: 0.741, blue: 0.180, alpha: 1),
+            NSColor(srgbRed: 0.875, green: 0.616, blue: 0.094, alpha: 1),
+            NSColor(srgbRed: 0.600, green: 0.345, blue: 0.004, alpha: 1)
+        )
+        }
+        self.fill = fill
+        hoverFill = fill.blended(withFraction: 0.25, of: .black) ?? fill
         super.init(frame: .zero)
         toolTip = tooltip
         wantsLayer = true
         layer?.cornerRadius = Self.side / 2
-        layer?.borderColor = NSColor.black.withAlphaComponent(0.2).cgColor
+        layer?.borderColor = stroke.cgColor
         layer?.borderWidth = 0.5
-        layer?.shadowColor = NSColor.white.cgColor
-        layer?.shadowOffset = .zero
-        layer?.shadowRadius = 3
         image.image = NSImage(systemSymbolName: symbol, accessibilityDescription: tooltip)
         image.symbolConfiguration = .init(pointSize: 8, weight: .bold)
+        image.contentTintColor = symbolColor
         image.frame = NSRect(x: 0, y: 0, width: Self.side, height: Self.side)
         image.imageAlignment = .alignCenter
         addSubview(image)
@@ -434,9 +455,7 @@ private final class CellButton: NSView {
     }
 
     private func updateAppearance() {
-        layer?.backgroundColor = NSColor.white.withAlphaComponent(isHighlighted ? 1 : 0.8).cgColor
-        layer?.shadowOpacity = isHighlighted ? 0.8 : 0
-        image.contentTintColor = .black.withAlphaComponent(isHighlighted ? 1 : 0.7)
+        layer?.backgroundColor = (isHighlighted ? hoverFill : fill).cgColor
     }
 
     required init?(coder: NSCoder) { nil }

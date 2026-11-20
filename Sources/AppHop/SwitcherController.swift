@@ -38,6 +38,7 @@ final class SwitcherController {
             switch action {
             case .close: self.closeWindow()
             case .minimize: self.toggleMinimized()
+            case .quit: self.quitApp()
             }
         }
     }
@@ -297,23 +298,6 @@ final class SwitcherController {
         store.remove(item.windowID)
         items.remove(at: selection)
         reloadPanel()
-        quitIfLastWindowClosed(item)
-    }
-
-    /// Waits for the window to go away, so an app asking to save the window is left alone.
-    private func quitIfLastWindowClosed(_ item: SwitcherItem) {
-        guard item.ownWindow == nil, let bundleID = item.app.bundleIdentifier,
-              bundleID != "com.apple.finder" else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-            guard let self, !item.app.isTerminated else { return }
-            let remaining = self.store.items(ofApp: bundleID).filter { $0.pid == item.pid }
-            guard remaining.isEmpty else { return }
-            item.app.terminate()
-            if self.isActive {
-                self.items.removeAll { $0.pid == item.pid }
-                self.reloadPanel()
-            }
-        }
     }
 
     private func toggleMinimized() {
