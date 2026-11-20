@@ -166,7 +166,11 @@ final class WindowStore {
                 isMinimized: window.isMinimized, isHidden: isHidden, spaceNumber: spaceNumber
             ))
         }
-        return result
+        return Self.minimizedLast(result)
+    }
+
+    static func minimizedLast(_ items: [SwitcherItem]) -> [SwitcherItem] {
+        items.filter { !$0.isMinimized } + items.filter(\.isMinimized)
     }
 
     /// AppHop's own titled windows, like Settings. They can't be read through accessibility from the main thread.

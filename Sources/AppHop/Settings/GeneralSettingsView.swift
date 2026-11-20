@@ -97,7 +97,7 @@ struct GeneralSettingsView: View {
                 KeyRow(keys: "→  ←  ↑  ↓", action: "Move the selection")
                 KeyRow(keys: "↩  or  Space", action: "Switch to the selected window")
                 KeyRow(keys: "1 … 9", action: "Switch to the window with that number")
-                KeyRow(keys: "W", action: "Close the window")
+                KeyRow(keys: "W", action: "Close the window, and quit the app if it was its last one")
                 KeyRow(keys: "M", action: "Minimize or restore the window")
                 KeyRow(keys: "H", action: "Hide or show the app")
                 KeyRow(keys: "Q", action: "Quit the app")

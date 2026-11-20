@@ -6,7 +6,7 @@ A keyboard-driven window switcher for the macOS menu bar. Hold **⌥** and press
 
 - **Window previews or app icons**, in three sizes
 - **Windows from all Spaces**, marked with the number of their desktop, or from the current Space only
-- **Minimized windows and hidden apps** can be shown or left out
+- **Minimized windows and hidden apps** can be shown or left out. Minimized windows come after the others
 - **One window per app** or all of them
 - **Excluded apps** that never appear in the switcher
 - **App shortcuts**: a shortcut for each app brings its last used window to the front, and pressing it again goes through its other windows. Apps that aren't open are left closed
@@ -21,7 +21,7 @@ A keyboard-driven window switcher for the macOS menu bar. Hold **⌥** and press
 | ← → ↑ ↓ | Move through windows |
 | Release ⌥, ↩ or Space | Switch to the selected window |
 | 1 … 9 | Switch to the window with that number |
-| W | Close the window |
+| W | Close the window, and quit the app if it was its last one |
 | M | Minimize or restore the window |
 | H | Hide or show the app |
 | Q | Quit the app |
