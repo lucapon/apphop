@@ -41,6 +41,9 @@ final class SwitcherPanel {
     private var metrics = Metrics(style: .thumbnails, size: .medium)
     private(set) var columns = 1
 
+    /// Keeps the grid compact on wide screens.
+    private static let maxContentWidth: CGFloat = 1300
+
     var isVisible: Bool { panel.isVisible }
 
     init() {
@@ -90,7 +93,7 @@ final class SwitcherPanel {
         let cell = metrics.cellSize
         let spacing = metrics.spacing
         let padding = metrics.padding
-        let maxWidth = visible.width * 0.9 - padding * 2
+        let maxWidth = min(Self.maxContentWidth, visible.width * 0.9 - padding * 2)
         columns = max(1, min(items.count, Int((maxWidth + spacing) / (cell.width + spacing))))
         let rows = (items.count + columns - 1) / columns
         let contentWidth = CGFloat(columns) * cell.width + CGFloat(columns - 1) * spacing
