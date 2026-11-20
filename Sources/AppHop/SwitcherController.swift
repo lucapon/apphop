@@ -31,6 +31,14 @@ final class SwitcherController {
             self?.select(index)
             self?.confirm()
         }
+        panel.onAction = { [weak self] index, action in
+            guard let self, self.isActive, self.items.indices.contains(index) else { return }
+            self.select(index)
+            switch action {
+            case .close: self.closeWindow()
+            case .minimize: self.toggleMinimized()
+            }
+        }
     }
 
     // MARK: - Shortcut

@@ -26,11 +26,16 @@ private struct Metrics {
     }
 }
 
+enum SwitcherCellAction {
+    case close, minimize
+}
+
 /// Floating panel that shows the windows without taking the focus from the frontmost app.
 @MainActor
 final class SwitcherPanel {
     var onHover: ((Int) -> Void)?
     var onClick: ((Int) -> Void)?
+    var onAction: ((Int, SwitcherCellAction) -> Void)?
 
     private let panel: NSPanel
     private let background = NSVisualEffectView()
@@ -82,6 +87,7 @@ final class SwitcherPanel {
 
         grid.onHover = { [weak self] index in self?.onHover?(index) }
         grid.onClick = { [weak self] index in self?.onClick?(index) }
+        grid.onAction = { [weak self] index, action in self?.onAction?(index, action) }
     }
 
     func show(_ items: [SwitcherItem], selection: Int, style: SwitcherStyle, size: SwitcherSize, thumbnail: (CGWindowID) -> NSImage?) {
@@ -174,6 +180,7 @@ final class SwitcherPanel {
 private final class GridView: NSView {
     var onHover: ((Int) -> Void)?
     var onClick: ((Int) -> Void)?
+    var onAction: ((Int, SwitcherCellAction) -> Void)?
     private var trackingArea: NSTrackingArea?
 
     override var isFlipped: Bool { true }
@@ -193,12 +200,23 @@ private final class GridView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        if let index = index(at: event) { onClick?(index) }
+        guard let cell = cell(at: event) else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        let pointInCell = NSPoint(x: point.x - cell.frame.minX, y: point.y - cell.frame.minY)
+        if let action = cell.action(at: pointInCell) {
+            onAction?(cell.index, action)
+        } else {
+            onClick?(cell.index)
+        }
     }
 
     private func index(at event: NSEvent) -> Int? {
+        cell(at: event)?.index
+    }
+
+    private func cell(at event: NSEvent) -> ItemCell? {
         let point = convert(event.locationInWindow, from: nil)
-        return subviews.lazy.compactMap { $0 as? ItemCell }.first { $0.frame.contains(point) }?.index
+        return subviews.lazy.compactMap { $0 as? ItemCell }.first { $0.frame.contains(point) }
     }
 }
 
@@ -211,12 +229,16 @@ private final class ItemCell: NSView {
     private let iconView = NSImageView()
     private let label = NSTextField(labelWithString: "")
     private let badges = NSStackView()
+    private let closeButton = CellButton(symbol: "xmark", tooltip: "Close")
+    private let minimizeButton: CellButton
 
     var isSelected = false {
         didSet {
             layer?.backgroundColor = isSelected ? NSColor.white.withAlphaComponent(0.2).cgColor : nil
             layer?.borderColor = isSelected ? NSColor.white.withAlphaComponent(0.25).cgColor : nil
             layer?.borderWidth = isSelected ? 1 : 0
+            closeButton.isHidden = !isSelected
+            minimizeButton.isHidden = !isSelected
         }
     }
 
@@ -225,6 +247,9 @@ private final class ItemCell: NSView {
         self.windowID = item.windowID
         self.metrics = metrics
         self.icon = item.app.icon
+        minimizeButton = item.isMinimized
+            ? CellButton(symbol: "plus", tooltip: "Restore")
+            : CellButton(symbol: "minus", tooltip: "Minimize")
         super.init(frame: frame)
         wantsLayer = true
         layer?.cornerRadius = 10
@@ -238,7 +263,9 @@ private final class ItemCell: NSView {
         for badge in Self.badges(for: item) {
             badges.addArrangedSubview(badge)
         }
-        [thumbnailView, iconView, label, badges].forEach(addSubview)
+        [thumbnailView, iconView, label, badges, closeButton, minimizeButton].forEach(addSubview)
+        closeButton.isHidden = true
+        minimizeButton.isHidden = true
 
         let inset = metrics.inset
         switch metrics.style {
@@ -261,9 +288,26 @@ private final class ItemCell: NSView {
             thumbnailView.isHidden = true
         }
         layoutBadges()
+        layoutButtons()
     }
 
     required init?(coder: NSCoder) { nil }
+
+    func action(at point: NSPoint) -> SwitcherCellAction? {
+        guard isSelected else { return nil }
+        if closeButton.frame.insetBy(dx: -2, dy: -2).contains(point) { return .close }
+        if minimizeButton.frame.insetBy(dx: -2, dy: -2).contains(point) { return .minimize }
+        return nil
+    }
+
+    private func layoutButtons() {
+        let origin = metrics.style == .thumbnails
+            ? NSPoint(x: thumbnailArea.minX + 4, y: thumbnailArea.minY + 4)
+            : NSPoint(x: 4, y: 4)
+        let side = CellButton.side
+        closeButton.frame = NSRect(x: origin.x, y: origin.y, width: side, height: side)
+        minimizeButton.frame = NSRect(x: origin.x + side + 4, y: origin.y, width: side, height: side)
+    }
 
     override var isFlipped: Bool { true }
 
@@ -322,6 +366,28 @@ private final class ItemCell: NSView {
         }
         return result
     }
+}
+
+private final class CellButton: NSView {
+    static let side: CGFloat = 18
+
+    init(symbol: String, tooltip: String) {
+        super.init(frame: .zero)
+        toolTip = tooltip
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.black.withAlphaComponent(0.65).cgColor
+        layer?.cornerRadius = Self.side / 2
+        layer?.borderColor = NSColor.white.withAlphaComponent(0.2).cgColor
+        layer?.borderWidth = 0.5
+        let image = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: tooltip) ?? NSImage())
+        image.symbolConfiguration = .init(pointSize: 9, weight: .bold)
+        image.contentTintColor = .white
+        image.frame = NSRect(x: 0, y: 0, width: Self.side, height: Self.side)
+        image.imageAlignment = .alignCenter
+        addSubview(image)
+    }
+
+    required init?(coder: NSCoder) { nil }
 }
 
 private final class Badge: NSView {
