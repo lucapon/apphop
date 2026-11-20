@@ -242,7 +242,7 @@ final class SwitcherController {
     }
 
     private func toggleHidden() {
-        guard let item = selected else { return }
+        guard let item = selected, item.ownWindow == nil else { return }
         let hidden = !item.app.isHidden
         if hidden { item.app.hide() } else { item.app.unhide() }
         for index in items.indices where items[index].pid == item.pid {
@@ -252,7 +252,7 @@ final class SwitcherController {
     }
 
     private func quitApp() {
-        guard let item = selected else { return }
+        guard let item = selected, item.ownWindow == nil else { return }
         item.app.terminate()
         items.removeAll { $0.pid == item.pid }
         reloadPanel()

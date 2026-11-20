@@ -618,7 +618,7 @@ final class SettingsWindowController {
         if window == nil {
             let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: makeModel())))
             window.title = "AppHop Settings"
-            window.styleMask = [.titled, .closable, .fullSizeContentView]
+            window.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
             window.toolbar = NSToolbar()
             window.toolbarStyle = .unified
             window.isReleasedWhenClosed = false

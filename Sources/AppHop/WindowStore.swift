@@ -11,8 +11,10 @@ struct TrackedWindow {
 
 struct SwitcherItem {
     let windowID: CGWindowID
-    let element: AXUIElement
+    /// Nil for AppHop's own windows, which are managed through `ownWindow` instead of accessibility.
+    let element: AXUIElement?
     let app: NSRunningApplication
+    var ownWindow: NSWindow?
     var title: String
     var isMinimized: Bool
     var isHidden: Bool
@@ -87,7 +89,8 @@ final class WindowStore {
         for id in windows.keys where cgWindows[id] == nil {
             windows[id] = nil
         }
-        recent.removeAll { windows[$0] == nil }
+        let ownWindows = Self.ownWindows().filter { cgWindows[$0.key] != nil }
+        recent.removeAll { windows[$0] == nil && ownWindows[$0] == nil }
 
         let unknownApps = Set(cgWindows.values.filter { $0.isOnScreen && $0.layer == 0 && windows[$0.id] == nil }.map(\.pid))
         for pid in unknownApps where apps[pid] != nil {
@@ -102,11 +105,31 @@ final class WindowStore {
         let onePerApp = Preferences.onePerApp
 
         let recentSet = Set(recent)
-        let others = windows.keys.filter { !recentSet.contains($0) }.sorted { cgWindows[$0]!.zIndex < cgWindows[$1]!.zIndex }
+        let others = (Array(windows.keys) + ownWindows.keys)
+            .filter { !recentSet.contains($0) }
+            .sorted { cgWindows[$0]!.zIndex < cgWindows[$1]!.zIndex }
 
         var result: [SwitcherItem] = []
         var appsShown = Set<pid_t>()
         for id in recent + others {
+            if let ownWindow = ownWindows[id] {
+                if ownWindow.isMiniaturized, !showMinimized { continue }
+                if NSApp.isHidden, !showHidden { continue }
+                let spaces = PrivateAPI.spaces(of: id)
+                let isOnCurrentSpace = spaces.isEmpty || spaces.contains(where: layout.current.contains)
+                if scope == .currentSpace, !isOnCurrentSpace, !ownWindow.isMiniaturized { continue }
+                var spaceNumber: Int?
+                if !isOnCurrentSpace, layout.ordered.count > 1, let space = spaces.first,
+                   let index = layout.ordered.firstIndex(of: space) {
+                    spaceNumber = index + 1
+                }
+                result.append(SwitcherItem(
+                    windowID: id, element: nil, app: .current, ownWindow: ownWindow,
+                    title: ownWindow.title, isMinimized: ownWindow.isMiniaturized, isHidden: NSApp.isHidden,
+                    spaceNumber: spaceNumber
+                ))
+                continue
+            }
             guard let window = windows[id], let app = apps[window.pid], let cgWindow = cgWindows[id] else { continue }
             guard cgWindow.layer == 0, cgWindow.bounds.width >= 50, cgWindow.bounds.height >= 50 else { continue }
             if let bundleID = app.bundleIdentifier, excluded.contains(bundleID) { continue }
@@ -134,6 +157,16 @@ final class WindowStore {
                 title: window.title.isEmpty ? (app.localizedName ?? "") : window.title,
                 isMinimized: window.isMinimized, isHidden: isHidden, spaceNumber: spaceNumber
             ))
+        }
+        return result
+    }
+
+    /// AppHop's own titled windows, like Settings. They can't be read through accessibility from the main thread.
+    private static func ownWindows() -> [CGWindowID: NSWindow] {
+        var result: [CGWindowID: NSWindow] = [:]
+        for window in NSApp.windows where !(window is NSPanel) && window.styleMask.contains(.titled)
+            && (window.isVisible || window.isMiniaturized) && window.windowNumber > 0 {
+            result[CGWindowID(window.windowNumber)] = window
         }
         return result
     }
