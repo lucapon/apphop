@@ -607,6 +607,8 @@ private struct AppIconView: View {
 
 @MainActor
 final class SettingsWindowController {
+    static let windowIdentifier = NSUserInterfaceItemIdentifier("settings")
+
     private var window: NSWindow?
     private let makeModel: () -> SettingsModel
 
@@ -618,6 +620,7 @@ final class SettingsWindowController {
         if window == nil {
             let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: makeModel())))
             window.title = "AppHop Settings"
+            window.identifier = Self.windowIdentifier
             window.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
             window.toolbar = NSToolbar()
             window.toolbarStyle = .unified

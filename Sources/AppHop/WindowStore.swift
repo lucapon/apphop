@@ -125,7 +125,7 @@ final class WindowStore {
                 }
                 result.append(SwitcherItem(
                     windowID: id, element: nil, app: .current, ownWindow: ownWindow,
-                    title: ownWindow.title, isMinimized: ownWindow.isMiniaturized, isHidden: NSApp.isHidden,
+                    title: Self.switcherTitle(of: ownWindow), isMinimized: ownWindow.isMiniaturized, isHidden: NSApp.isHidden,
                     spaceNumber: spaceNumber
                 ))
                 continue
@@ -169,6 +169,11 @@ final class WindowStore {
             result[CGWindowID(window.windowNumber)] = window
         }
         return result
+    }
+
+    /// The settings window's title is the name of the selected pane.
+    private static func switcherTitle(of window: NSWindow) -> String {
+        window.identifier == SettingsWindowController.windowIdentifier ? "Settings" : window.title
     }
 
     private struct CGWindow {
