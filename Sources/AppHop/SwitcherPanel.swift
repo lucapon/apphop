@@ -1,0 +1,361 @@
+import AppKit
+
+private struct Metrics {
+    let style: SwitcherStyle
+    let cellSize: NSSize
+    let thumbnailSize: NSSize
+    let iconSize: CGFloat
+    let spacing: CGFloat = 6
+    let padding: CGFloat = 14
+    let inset: CGFloat = 8
+    let headerHeight: CGFloat = 20
+
+    init(style: SwitcherStyle, size: SwitcherSize) {
+        self.style = style
+        switch style {
+        case .thumbnails:
+            let width = size.thumbnailWidth
+            thumbnailSize = NSSize(width: width, height: (width * 0.625).rounded())
+            iconSize = 18
+            cellSize = NSSize(width: width + inset * 2, height: inset + headerHeight + 6 + thumbnailSize.height + inset)
+        case .icons:
+            iconSize = size.iconSize
+            thumbnailSize = .zero
+            cellSize = NSSize(width: iconSize + 40, height: inset + iconSize + 6 + 16 + inset)
+        }
+    }
+}
+
+/// Floating panel that shows the windows without taking the focus from the frontmost app.
+@MainActor
+final class SwitcherPanel {
+    var onHover: ((Int) -> Void)?
+    var onClick: ((Int) -> Void)?
+
+    private let panel: NSPanel
+    private let background = NSVisualEffectView()
+    private let scrollView = NSScrollView()
+    private let grid = GridView()
+    private let titleLabel = NSTextField(labelWithString: "")
+    private var cells: [ItemCell] = []
+    private var metrics = Metrics(style: .thumbnails, size: .medium)
+    private(set) var columns = 1
+
+    var isVisible: Bool { panel.isVisible }
+
+    init() {
+        panel = NSPanel(
+            contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered, defer: true
+        )
+        panel.level = .popUpMenu
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.appearance = NSAppearance(named: .darkAqua)
+        panel.animationBehavior = .none
+
+        background.material = .hudWindow
+        background.blendingMode = .behindWindow
+        background.state = .active
+        background.maskImage = Self.roundedMask(radius: 18)
+        panel.contentView = background
+
+        scrollView.drawsBackground = false
+        scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = true
+        scrollView.scrollerStyle = .overlay
+        scrollView.documentView = grid
+        background.addSubview(scrollView)
+
+        titleLabel.font = .systemFont(ofSize: 13, weight: .medium)
+        titleLabel.textColor = .labelColor
+        titleLabel.alignment = .center
+        titleLabel.lineBreakMode = .byTruncatingMiddle
+        background.addSubview(titleLabel)
+
+        grid.onHover = { [weak self] index in self?.onHover?(index) }
+        grid.onClick = { [weak self] index in self?.onClick?(index) }
+    }
+
+    func show(_ items: [SwitcherItem], selection: Int, style: SwitcherStyle, size: SwitcherSize, thumbnail: (CGWindowID) -> NSImage?) {
+        metrics = Metrics(style: style, size: size)
+        let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
+        guard let screen else { return }
+        let visible = screen.visibleFrame
+
+        let cell = metrics.cellSize
+        let spacing = metrics.spacing
+        let padding = metrics.padding
+        let maxWidth = visible.width * 0.9 - padding * 2
+        columns = max(1, min(items.count, Int((maxWidth + spacing) / (cell.width + spacing))))
+        let rows = (items.count + columns - 1) / columns
+        let contentWidth = CGFloat(columns) * cell.width + CGFloat(columns - 1) * spacing
+        let contentHeight = CGFloat(rows) * cell.height + CGFloat(max(rows - 1, 0)) * spacing
+        let titleHeight: CGFloat = style == .icons ? 26 : 0
+        let maxHeight = visible.height * 0.85 - padding * 2 - titleHeight
+        let visibleHeight = min(contentHeight, maxHeight)
+
+        cells.forEach { $0.removeFromSuperview() }
+        cells = items.enumerated().map { index, item in
+            let row = index / columns
+            let column = index % columns
+            let inRow = min(columns, items.count - row * columns)
+            let rowWidth = CGFloat(inRow) * cell.width + CGFloat(inRow - 1) * spacing
+            let origin = NSPoint(
+                x: (contentWidth - rowWidth) / 2 + CGFloat(column) * (cell.width + spacing),
+                y: CGFloat(row) * (cell.height + spacing)
+            )
+            let view = ItemCell(
+                frame: NSRect(origin: origin, size: cell), index: index, item: item,
+                metrics: metrics, thumbnail: style == .thumbnails ? thumbnail(item.windowID) : nil
+            )
+            grid.addSubview(view)
+            return view
+        }
+        grid.frame = NSRect(x: 0, y: 0, width: contentWidth, height: contentHeight)
+
+        let size = NSSize(width: contentWidth + padding * 2, height: visibleHeight + padding * 2 + titleHeight)
+        scrollView.frame = NSRect(x: padding, y: padding + titleHeight, width: contentWidth, height: visibleHeight)
+        titleLabel.frame = NSRect(x: padding, y: padding - 2, width: contentWidth, height: 20)
+        titleLabel.isHidden = style != .icons
+
+        let origin = NSPoint(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2)
+        panel.setFrame(NSRect(origin: origin, size: size).integral, display: false)
+        select(selection, items: items)
+        panel.orderFrontRegardless()
+    }
+
+    func select(_ index: Int, items: [SwitcherItem]) {
+        for cell in cells {
+            cell.isSelected = cell.index == index
+        }
+        if cells.indices.contains(index) {
+            grid.scrollToVisible(cells[index].frame.insetBy(dx: 0, dy: -metrics.spacing))
+        }
+        if items.indices.contains(index) {
+            let item = items[index]
+            titleLabel.stringValue = item.title == item.appName ? item.appName : "\(item.appName) — \(item.title)"
+        }
+    }
+
+    func setThumbnail(_ image: NSImage, for id: CGWindowID) {
+        guard metrics.style == .thumbnails else { return }
+        for cell in cells where cell.windowID == id {
+            cell.setThumbnail(image)
+        }
+    }
+
+    func hide() {
+        panel.orderOut(nil)
+        cells.forEach { $0.removeFromSuperview() }
+        cells = []
+    }
+
+    private static func roundedMask(radius: CGFloat) -> NSImage {
+        let edge = radius * 2 + 1
+        let image = NSImage(size: NSSize(width: edge, height: edge), flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        image.resizingMode = .stretch
+        return image
+    }
+}
+
+private final class GridView: NSView {
+    var onHover: ((Int) -> Void)?
+    var onClick: ((Int) -> Void)?
+    private var trackingArea: NSTrackingArea?
+
+    override var isFlipped: Bool { true }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingArea { removeTrackingArea(trackingArea) }
+        let area = NSTrackingArea(rect: .zero, options: [.activeAlways, .mouseMoved, .inVisibleRect], owner: self)
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        if let index = index(at: event) { onHover?(index) }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if let index = index(at: event) { onClick?(index) }
+    }
+
+    private func index(at event: NSEvent) -> Int? {
+        let point = convert(event.locationInWindow, from: nil)
+        return subviews.lazy.compactMap { $0 as? ItemCell }.first { $0.frame.contains(point) }?.index
+    }
+}
+
+private final class ItemCell: NSView {
+    let index: Int
+    let windowID: CGWindowID
+    private let metrics: Metrics
+    private let icon: NSImage?
+    private let thumbnailView = NSImageView()
+    private let iconView = NSImageView()
+    private let label = NSTextField(labelWithString: "")
+    private let badges = NSStackView()
+
+    var isSelected = false {
+        didSet {
+            layer?.backgroundColor = isSelected ? NSColor.white.withAlphaComponent(0.2).cgColor : nil
+            layer?.borderColor = isSelected ? NSColor.white.withAlphaComponent(0.25).cgColor : nil
+            layer?.borderWidth = isSelected ? 1 : 0
+        }
+    }
+
+    init(frame: NSRect, index: Int, item: SwitcherItem, metrics: Metrics, thumbnail: NSImage?) {
+        self.index = index
+        self.windowID = item.windowID
+        self.metrics = metrics
+        self.icon = item.app.icon
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.cornerRadius = 10
+
+        iconView.image = icon
+        iconView.imageScaling = .scaleProportionallyUpOrDown
+        label.lineBreakMode = .byTruncatingTail
+        label.textColor = .labelColor
+        badges.orientation = .horizontal
+        badges.spacing = 3
+        for badge in Self.badges(for: item) {
+            badges.addArrangedSubview(badge)
+        }
+        [thumbnailView, iconView, label, badges].forEach(addSubview)
+
+        let inset = metrics.inset
+        switch metrics.style {
+        case .thumbnails:
+            iconView.frame = NSRect(x: inset, y: inset + 1, width: metrics.iconSize, height: metrics.iconSize)
+            label.font = .systemFont(ofSize: 12, weight: .medium)
+            label.stringValue = item.title
+            label.frame = NSRect(x: inset + metrics.iconSize + 6, y: inset + 2, width: frame.width - inset * 2 - metrics.iconSize - 6, height: 16)
+            thumbnailView.imageScaling = .scaleAxesIndependently
+            thumbnailView.wantsLayer = true
+            thumbnailView.layer?.cornerRadius = 5
+            thumbnailView.layer?.masksToBounds = true
+            setThumbnail(thumbnail)
+        case .icons:
+            iconView.frame = NSRect(x: (frame.width - metrics.iconSize) / 2, y: inset, width: metrics.iconSize, height: metrics.iconSize)
+            label.font = .systemFont(ofSize: 11)
+            label.alignment = .center
+            label.stringValue = item.appName
+            label.frame = NSRect(x: 4, y: inset + metrics.iconSize + 4, width: frame.width - 8, height: 16)
+            thumbnailView.isHidden = true
+        }
+        layoutBadges()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var isFlipped: Bool { true }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    private var thumbnailArea: NSRect {
+        NSRect(
+            x: metrics.inset, y: metrics.inset + metrics.headerHeight + 6,
+            width: metrics.thumbnailSize.width, height: metrics.thumbnailSize.height
+        )
+    }
+
+    func setThumbnail(_ image: NSImage?) {
+        let area = thumbnailArea
+        if let image, image.size.width > 0, image.size.height > 0 {
+            let scale = min(area.width / image.size.width, area.height / image.size.height)
+            let size = NSSize(width: image.size.width * scale, height: image.size.height * scale)
+            thumbnailView.image = image
+            thumbnailView.frame = NSRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2, width: size.width, height: size.height).integral
+            thumbnailView.layer?.backgroundColor = nil
+        } else {
+            let side = min(64, area.height * 0.6)
+            thumbnailView.image = icon
+            thumbnailView.imageScaling = .scaleProportionallyUpOrDown
+            thumbnailView.frame = NSRect(x: area.midX - side / 2, y: area.midY - side / 2, width: side, height: side)
+        }
+        if image != nil {
+            thumbnailView.imageScaling = .scaleAxesIndependently
+        }
+        layoutBadges()
+    }
+
+    private func layoutBadges() {
+        let size = badges.fittingSize
+        let anchor: NSPoint
+        switch metrics.style {
+        case .thumbnails:
+            let area = thumbnailArea
+            anchor = NSPoint(x: area.maxX - size.width - 4, y: area.minY + 4)
+        case .icons:
+            anchor = NSPoint(x: iconView.frame.maxX - size.width + 6, y: iconView.frame.minY - 2)
+        }
+        badges.frame = NSRect(origin: anchor, size: size)
+    }
+
+    private static func badges(for item: SwitcherItem) -> [NSView] {
+        var result: [NSView] = []
+        if let space = item.spaceNumber {
+            result.append(Badge(text: "\(space)", tooltip: "Desktop \(space)"))
+        }
+        if item.isMinimized {
+            result.append(Badge(symbol: "minus", tooltip: "Minimized"))
+        }
+        if item.isHidden {
+            result.append(Badge(symbol: "eye.slash", tooltip: "Hidden"))
+        }
+        return result
+    }
+}
+
+private final class Badge: NSView {
+    private let content: NSView
+
+    init(text: String? = nil, symbol: String? = nil, tooltip: String) {
+        if let symbol {
+            let image = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: tooltip) ?? NSImage())
+            image.symbolConfiguration = .init(pointSize: 10, weight: .bold)
+            image.contentTintColor = .white
+            content = image
+        } else {
+            let label = NSTextField(labelWithString: text ?? "")
+            label.font = .monospacedDigitSystemFont(ofSize: 11, weight: .bold)
+            label.textColor = .white
+            content = label
+        }
+        super.init(frame: .zero)
+        toolTip = tooltip
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.black.withAlphaComponent(0.65).cgColor
+        layer?.cornerRadius = 5
+        addSubview(content)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var fittingSize: NSSize {
+        let size = content.fittingSize
+        return NSSize(width: max(size.width + 8, 18), height: 18)
+    }
+
+    override var intrinsicContentSize: NSSize { fittingSize }
+
+    override func layout() {
+        super.layout()
+        let size = content.fittingSize
+        content.frame = NSRect(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2, width: size.width, height: size.height)
+    }
+}

@@ -1,0 +1,324 @@
+import AppKit
+@preconcurrency import ApplicationServices
+
+struct TrackedWindow {
+    let id: CGWindowID
+    let pid: pid_t
+    let element: AXUIElement
+    var title: String
+    var isMinimized: Bool
+}
+
+struct SwitcherItem {
+    let windowID: CGWindowID
+    let element: AXUIElement
+    let app: NSRunningApplication
+    var title: String
+    var isMinimized: Bool
+    var isHidden: Bool
+    /// Mission Control position of the window's Space, when it isn't the current one.
+    var spaceNumber: Int?
+
+    var pid: pid_t { app.processIdentifier }
+    var appName: String { app.localizedName ?? "" }
+}
+
+/// Keeps track of the windows of the running apps and of the order in which they were used.
+@MainActor
+final class WindowStore {
+    private var windows: [CGWindowID: TrackedWindow] = [:]
+    /// Windows focused since launch, most recent first. The others follow in z-order.
+    private var recent: [CGWindowID] = []
+    private var apps: [pid_t: NSRunningApplication] = [:]
+    private var observers: [pid_t: AXObserver] = [:]
+    private var isStarted = false
+    private let queue = DispatchQueue(label: "AppHop.discovery", qos: .userInitiated, attributes: .concurrent)
+
+    private static let appNotifications = [kAXFocusedWindowChangedNotification, kAXWindowCreatedNotification]
+    private static let windowNotifications = [
+        kAXUIElementDestroyedNotification, kAXTitleChangedNotification,
+        kAXWindowMiniaturizedNotification, kAXWindowDeminiaturizedNotification,
+    ]
+
+    func start() {
+        guard !isStarted else { return }
+        isStarted = true
+
+        let center = NSWorkspace.shared.notificationCenter
+        center.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            MainActor.assumeIsolated { self?.trackLaunched(app) }
+        }
+        center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            MainActor.assumeIsolated { self?.untrack(app.processIdentifier) }
+        }
+        center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            MainActor.assumeIsolated { self?.noteActivation(of: app) }
+        }
+
+        for app in NSWorkspace.shared.runningApplications {
+            track(app)
+        }
+        if let front = NSWorkspace.shared.frontmostApplication {
+            noteActivation(of: front)
+        }
+    }
+
+    func noteFocused(_ id: CGWindowID) {
+        recent.removeAll { $0 == id }
+        recent.insert(id, at: 0)
+    }
+
+    func setMinimized(_ id: CGWindowID, _ minimized: Bool) {
+        windows[id]?.isMinimized = minimized
+    }
+
+    func remove(_ id: CGWindowID) {
+        windows[id] = nil
+        recent.removeAll { $0 == id }
+    }
+
+    // MARK: - Switcher items
+
+    func items() -> [SwitcherItem] {
+        let cgWindows = currentCGWindows()
+        for id in windows.keys where cgWindows[id] == nil {
+            windows[id] = nil
+        }
+        recent.removeAll { windows[$0] == nil }
+
+        let unknownApps = Set(cgWindows.values.filter { $0.isOnScreen && $0.layer == 0 && windows[$0.id] == nil }.map(\.pid))
+        for pid in unknownApps where apps[pid] != nil {
+            discover(pid, probeOtherSpaces: false)
+        }
+
+        let layout = PrivateAPI.spaceLayout()
+        let excluded = Set(Preferences.excludedApps)
+        let scope = Preferences.windowScope
+        let showMinimized = Preferences.showMinimized
+        let showHidden = Preferences.showHidden
+        let onePerApp = Preferences.onePerApp
+
+        let recentSet = Set(recent)
+        let others = windows.keys.filter { !recentSet.contains($0) }.sorted { cgWindows[$0]!.zIndex < cgWindows[$1]!.zIndex }
+
+        var result: [SwitcherItem] = []
+        var appsShown = Set<pid_t>()
+        for id in recent + others {
+            guard let window = windows[id], let app = apps[window.pid], let cgWindow = cgWindows[id] else { continue }
+            guard cgWindow.layer == 0, cgWindow.bounds.width >= 50, cgWindow.bounds.height >= 50 else { continue }
+            if let bundleID = app.bundleIdentifier, excluded.contains(bundleID) { continue }
+
+            let isHidden = app.isHidden
+            if window.isMinimized, !showMinimized { continue }
+            if isHidden, !showHidden { continue }
+
+            let spaces = PrivateAPI.spaces(of: id)
+            let isVisibleWindow = !window.isMinimized && !isHidden
+            // Inactive tabs of a tabbed window are windows without a Space.
+            if spaces.isEmpty, isVisibleWindow { continue }
+            let isOnCurrentSpace = spaces.isEmpty || spaces.contains(where: layout.current.contains)
+            if scope == .currentSpace, !isOnCurrentSpace, isVisibleWindow { continue }
+
+            if onePerApp, !appsShown.insert(window.pid).inserted { continue }
+
+            var spaceNumber: Int?
+            if !isOnCurrentSpace, layout.ordered.count > 1, let space = spaces.first,
+               let index = layout.ordered.firstIndex(of: space) {
+                spaceNumber = index + 1
+            }
+            result.append(SwitcherItem(
+                windowID: id, element: window.element, app: app,
+                title: window.title.isEmpty ? (app.localizedName ?? "") : window.title,
+                isMinimized: window.isMinimized, isHidden: isHidden, spaceNumber: spaceNumber
+            ))
+        }
+        return result
+    }
+
+    private struct CGWindow {
+        let id: CGWindowID
+        let pid: pid_t
+        let zIndex: Int
+        let layer: Int
+        let bounds: CGRect
+        let isOnScreen: Bool
+    }
+
+    private func currentCGWindows() -> [CGWindowID: CGWindow] {
+        let list = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        var result: [CGWindowID: CGWindow] = [:]
+        for (index, info) in list.enumerated() {
+            guard let id = (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value, result[id] == nil,
+                  let pid = (info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value
+            else { continue }
+            var bounds = CGRect.zero
+            if let dictionary = info[kCGWindowBounds as String] as? NSDictionary {
+                bounds = CGRect(dictionaryRepresentation: dictionary) ?? .zero
+            }
+            result[id] = CGWindow(
+                id: id, pid: pid, zIndex: index,
+                layer: (info[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0,
+                bounds: bounds,
+                isOnScreen: (info[kCGWindowIsOnscreen as String] as? NSNumber)?.boolValue ?? false
+            )
+        }
+        return result
+    }
+
+    // MARK: - Tracking
+
+    private func track(_ app: NSRunningApplication) {
+        let pid = app.processIdentifier
+        guard pid != getpid(), app.activationPolicy == .regular, !app.isTerminated else { return }
+        apps[pid] = app
+        if observers[pid] == nil {
+            createObserver(for: pid)
+        }
+        discover(pid, probeOtherSpaces: true)
+    }
+
+    /// A newly launched app may not be ready for accessibility yet, or become a regular app only later.
+    private func trackLaunched(_ app: NSRunningApplication) {
+        for delay in [0.5, 2, 5] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                MainActor.assumeIsolated { self?.track(app) }
+            }
+        }
+    }
+
+    private func untrack(_ pid: pid_t) {
+        apps[pid] = nil
+        if let observer = observers.removeValue(forKey: pid) {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
+        }
+        for (id, window) in windows where window.pid == pid {
+            windows[id] = nil
+        }
+        recent.removeAll { windows[$0] == nil }
+    }
+
+    private func noteActivation(of app: NSRunningApplication) {
+        let pid = app.processIdentifier
+        if apps[pid] == nil {
+            track(app)
+        }
+        queue.async { [weak self] in
+            guard let window = AX.focusedWindow(of: AXUIElementCreateApplication(pid)),
+                  let id = PrivateAPI.windowID(of: window)
+            else { return }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self?.noteFocused(id) }
+            }
+        }
+    }
+
+    private func discover(_ pid: pid_t, probeOtherSpaces: Bool) {
+        queue.async { [weak self] in
+            var elements = AX.windows(of: AXUIElementCreateApplication(pid))
+            if probeOtherSpaces {
+                elements += PrivateAPI.windowElements(pid: pid, where: AX.isSwitchableWindow)
+            }
+            let found = elements.compactMap { Self.makeWindow($0, pid: pid) }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self?.merge(found, pid: pid) }
+            }
+        }
+    }
+
+    private func discoverWindow(_ element: AXUIElement, pid: pid_t, focused: Bool) {
+        queue.async { [weak self] in
+            guard let window = Self.makeWindow(element, pid: pid) else { return }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self?.merge([window], pid: pid)
+                    if focused { self?.noteFocused(window.id) }
+                }
+            }
+        }
+    }
+
+    private nonisolated static func makeWindow(_ element: AXUIElement, pid: pid_t) -> TrackedWindow? {
+        guard AX.isSwitchableWindow(element), let id = PrivateAPI.windowID(of: element) else { return nil }
+        return TrackedWindow(id: id, pid: pid, element: element, title: AX.title(of: element), isMinimized: AX.isMinimized(element))
+    }
+
+    private func merge(_ found: [TrackedWindow], pid: pid_t) {
+        guard apps[pid] != nil else { return }
+        for window in found {
+            if windows[window.id] == nil {
+                windows[window.id] = window
+                observe(window)
+            } else {
+                windows[window.id]?.title = window.title
+                windows[window.id]?.isMinimized = window.isMinimized
+            }
+        }
+    }
+
+    // MARK: - Accessibility notifications
+
+    private var refcon: UnsafeMutableRawPointer { Unmanaged.passUnretained(self).toOpaque() }
+
+    private func createObserver(for pid: pid_t) {
+        var created: AXObserver?
+        let callback: AXObserverCallback = { _, element, notification, refcon in
+            guard let refcon else { return }
+            let store = Unmanaged<WindowStore>.fromOpaque(refcon).takeUnretainedValue()
+            MainActor.assumeIsolated { store.handle(notification as String, element: element) }
+        }
+        guard AXObserverCreate(pid, callback, &created) == .success, let observer = created else { return }
+
+        let appElement = AXUIElementCreateApplication(pid)
+        for name in Self.appNotifications {
+            // Fails while the app is still launching: it will be retried on the next track().
+            guard AXObserverAddNotification(observer, appElement, name as CFString, refcon) == .success else { return }
+        }
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
+        observers[pid] = observer
+        for window in windows.values where window.pid == pid {
+            observe(window)
+        }
+    }
+
+    private func observe(_ window: TrackedWindow) {
+        guard let observer = observers[window.pid] else { return }
+        for name in Self.windowNotifications {
+            AXObserverAddNotification(observer, window.element, name as CFString, refcon)
+        }
+    }
+
+    private func handle(_ notification: String, element: AXUIElement) {
+        var pid: pid_t = 0
+        AXUIElementGetPid(element, &pid)
+
+        switch notification {
+        case kAXFocusedWindowChangedNotification:
+            guard let id = PrivateAPI.windowID(of: element) else { return }
+            if windows[id] == nil {
+                discoverWindow(element, pid: pid, focused: true)
+            } else {
+                noteFocused(id)
+            }
+        case kAXWindowCreatedNotification:
+            discoverWindow(element, pid: pid, focused: false)
+        case kAXUIElementDestroyedNotification:
+            if let id = trackedID(of: element) { remove(id) }
+        case kAXTitleChangedNotification:
+            if let id = trackedID(of: element) { windows[id]?.title = AX.title(of: element) }
+        case kAXWindowMiniaturizedNotification:
+            if let id = trackedID(of: element) { windows[id]?.isMinimized = true }
+        case kAXWindowDeminiaturizedNotification:
+            if let id = trackedID(of: element) { windows[id]?.isMinimized = false }
+        default:
+            break
+        }
+    }
+
+    private func trackedID(of element: AXUIElement) -> CGWindowID? {
+        if let id = PrivateAPI.windowID(of: element), windows[id] != nil { return id }
+        return windows.values.first { CFEqual($0.element, element) }?.id
+    }
+}

@@ -1,0 +1,260 @@
+import AppKit
+import Carbon
+
+@MainActor
+final class SwitcherController {
+    private let store: WindowStore
+    private let thumbnailer = Thumbnailer()
+    private let panel = SwitcherPanel()
+    private var items: [SwitcherItem] = []
+    private var selection = 0
+    private var isActive = false
+    private var pendingPresentation: DispatchWorkItem?
+    private var swallowedKeys = Set<Int>()
+    private var shortcuts = Preferences.shortcuts
+    /// The shortcut that opened the switcher: releasing its modifier switches.
+    private var activeShortcut: SwitchShortcut?
+    private var style = Preferences.style
+    private var size = Preferences.size
+    private var recorder: ((Int, CGEventFlags) -> Void)?
+
+    /// Short delay before showing the panel, so that a quick press and release just switches to the previous window.
+    private static let presentationDelay: TimeInterval = 0.12
+
+    init(store: WindowStore) {
+        self.store = store
+        panel.onHover = { [weak self] index in self?.select(index) }
+        panel.onClick = { [weak self] index in
+            self?.select(index)
+            self?.confirm()
+        }
+    }
+
+    // MARK: - Shortcut
+
+    func applyShortcut() {
+        shortcuts = Preferences.shortcuts
+        updateSymbolicHotKeys()
+    }
+
+    /// The system app switcher handles ⌘⇥ before the event tap sees it, so it's turned off while it's the shortcut.
+    private func updateSymbolicHotKeys() {
+        let disabled = recorder != nil ? PrivateAPI.SymbolicHotKey.allCases : shortcuts.flatMap(\.conflictingSymbolicHotKeys)
+        let previouslyDisabled = Set(Preferences.disabledSymbolicHotKeys)
+        for hotKey in PrivateAPI.SymbolicHotKey.allCases {
+            if disabled.contains(hotKey) {
+                PrivateAPI.setSymbolicHotKey(hotKey, enabled: false)
+            } else if previouslyDisabled.contains(hotKey.rawValue) {
+                PrivateAPI.setSymbolicHotKey(hotKey, enabled: true)
+            }
+        }
+        Preferences.disabledSymbolicHotKeys = disabled.map(\.rawValue)
+    }
+
+    func restoreSymbolicHotKeys() {
+        for rawValue in Preferences.disabledSymbolicHotKeys {
+            if let hotKey = PrivateAPI.SymbolicHotKey(rawValue: rawValue) {
+                PrivateAPI.setSymbolicHotKey(hotKey, enabled: true)
+            }
+        }
+        Preferences.disabledSymbolicHotKeys = []
+    }
+
+    /// Key presses go to the recorder instead of the switcher until recording stops.
+    func startRecording(_ recorder: @escaping (Int, CGEventFlags) -> Void) {
+        cancel()
+        self.recorder = recorder
+        updateSymbolicHotKeys()
+    }
+
+    func stopRecording() {
+        guard recorder != nil else { return }
+        recorder = nil
+        swallowedKeys = []
+        updateSymbolicHotKeys()
+    }
+
+    // MARK: - Keyboard
+
+    func handle(_ type: CGEventType, _ event: CGEvent) -> Bool {
+        let keyCode = Int(event.getIntegerValueField(.keyboardEventKeycode))
+        let flags = event.flags
+
+        if let recorder {
+            if type == .keyDown {
+                recorder(keyCode, flags)
+                return true
+            }
+            return type == .keyUp
+        }
+
+        switch type {
+        case .keyDown:
+            if let shortcut = shortcuts.first(where: { $0.keyCode == keyCode && $0.isHeld(in: flags) }) {
+                let backwards = flags.contains(.maskShift)
+                if isActive {
+                    move(backwards ? -1 : 1)
+                } else if open(backwards: backwards) {
+                    activeShortcut = shortcut
+                } else {
+                    return false
+                }
+                swallowedKeys.insert(keyCode)
+                return true
+            }
+            guard isActive else { return false }
+            swallowedKeys.insert(keyCode)
+            handleKey(keyCode, event: event)
+            return true
+        case .keyUp:
+            return swallowedKeys.remove(keyCode) != nil || isActive
+        case .flagsChanged:
+            if isActive, let activeShortcut, !flags.contains(activeShortcut.modifier.flag) {
+                confirm()
+            }
+            return false
+        default:
+            return false
+        }
+    }
+
+    private func handleKey(_ keyCode: Int, event: CGEvent) {
+        switch keyCode {
+        case kVK_LeftArrow: move(-1)
+        case kVK_RightArrow: move(1)
+        case kVK_UpArrow: moveRow(-1)
+        case kVK_DownArrow: moveRow(1)
+        case kVK_Return, kVK_ANSI_KeypadEnter, kVK_Space: confirm()
+        case kVK_Escape: cancel()
+        default:
+            let character = NSEvent(cgEvent: event)?.charactersIgnoringModifiers?.lowercased()
+            switch character {
+            case "w": closeWindow()
+            case "m": toggleMinimized()
+            case "h": toggleHidden()
+            case "q": quitApp()
+            default: break
+            }
+        }
+    }
+
+    // MARK: - Switcher
+
+    private func open(backwards: Bool) -> Bool {
+        items = store.items()
+        guard !items.isEmpty else { return false }
+        isActive = true
+        style = Preferences.style
+        size = Preferences.size
+
+        let frontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let first = items.count > 1 && items[0].pid == frontmost ? 1 : 0
+        selection = backwards ? items.count - 1 : first
+
+        if style == .thumbnails {
+            thumbnailer.capture(Array(items.prefix(60).map(\.windowID)), width: size.thumbnailWidth) { [weak self] id, image in
+                self?.panel.setThumbnail(image, for: id)
+            }
+        }
+
+        let presentation = DispatchWorkItem { [weak self] in self?.present() }
+        pendingPresentation = presentation
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.presentationDelay, execute: presentation)
+        return true
+    }
+
+    private func present() {
+        guard isActive else { return }
+        panel.show(items, selection: selection, style: style, size: size) { [thumbnailer] id in
+            thumbnailer.image(for: id)
+        }
+    }
+
+    private func reloadPanel() {
+        guard !items.isEmpty else {
+            cancel()
+            return
+        }
+        selection = min(selection, items.count - 1)
+        if panel.isVisible { present() }
+    }
+
+    private func select(_ index: Int) {
+        guard isActive, items.indices.contains(index), index != selection else { return }
+        selection = index
+        panel.select(index, items: items)
+    }
+
+    private func move(_ delta: Int) {
+        guard !items.isEmpty else { return }
+        select((selection + delta + items.count) % items.count)
+    }
+
+    private func moveRow(_ delta: Int) {
+        let target = selection + delta * panel.columns
+        if items.indices.contains(target) { select(target) }
+    }
+
+    func confirm() {
+        guard isActive else { return }
+        let item = items.indices.contains(selection) ? items[selection] : nil
+        dismiss()
+        if let item {
+            store.noteFocused(item.windowID)
+            WindowActions.focus(item)
+        }
+    }
+
+    func cancel() {
+        dismiss()
+    }
+
+    private func dismiss() {
+        isActive = false
+        activeShortcut = nil
+        pendingPresentation?.cancel()
+        pendingPresentation = nil
+        panel.hide()
+        items = []
+    }
+
+    // MARK: - Window actions
+
+    private var selected: SwitcherItem? {
+        items.indices.contains(selection) ? items[selection] : nil
+    }
+
+    private func closeWindow() {
+        guard let item = selected else { return }
+        WindowActions.close(item)
+        store.remove(item.windowID)
+        items.remove(at: selection)
+        reloadPanel()
+    }
+
+    private func toggleMinimized() {
+        guard let item = selected else { return }
+        let minimized = !item.isMinimized
+        WindowActions.setMinimized(item, minimized)
+        store.setMinimized(item.windowID, minimized)
+        items[selection].isMinimized = minimized
+        reloadPanel()
+    }
+
+    private func toggleHidden() {
+        guard let item = selected else { return }
+        let hidden = !item.app.isHidden
+        if hidden { item.app.hide() } else { item.app.unhide() }
+        for index in items.indices where items[index].pid == item.pid {
+            items[index].isHidden = hidden
+        }
+        reloadPanel()
+    }
+
+    private func quitApp() {
+        guard let item = selected else { return }
+        item.app.terminate()
+        items.removeAll { $0.pid == item.pid }
+        reloadPanel()
+    }
+}
