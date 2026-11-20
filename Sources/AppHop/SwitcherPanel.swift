@@ -8,7 +8,7 @@ private struct Metrics {
     let spacing: CGFloat = 6
     let padding: CGFloat = 14
     let inset: CGFloat = 8
-    let headerHeight: CGFloat = 20
+    let headerHeight: CGFloat = 32
 
     init(style: SwitcherStyle, size: SwitcherSize) {
         self.style = style
@@ -16,7 +16,7 @@ private struct Metrics {
         case .thumbnails:
             let width = size.thumbnailWidth
             thumbnailSize = NSSize(width: width, height: (width * 0.625).rounded())
-            iconSize = 18
+            iconSize = 32
             cellSize = NSSize(width: width + inset * 2, height: inset + headerHeight + 6 + thumbnailSize.height + inset)
         case .icons:
             iconSize = size.iconSize
@@ -194,28 +194,37 @@ private final class GridView: NSView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let trackingArea { removeTrackingArea(trackingArea) }
-        let area = NSTrackingArea(rect: .zero, options: [.activeAlways, .mouseMoved, .inVisibleRect], owner: self)
+        let area = NSTrackingArea(rect: .zero, options: [.activeAlways, .mouseMoved, .mouseEnteredAndExited, .inVisibleRect], owner: self)
         addTrackingArea(area)
         trackingArea = area
     }
 
     override func mouseMoved(with event: NSEvent) {
-        if let index = index(at: event) { onHover?(index) }
+        let hovered = cell(at: event)
+        if let hovered { onHover?(hovered.index) }
+        for case let cell as ItemCell in subviews {
+            cell.hoveredAction = cell === hovered ? cell.action(at: point(of: event, in: cell)) : nil
+        }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        for case let cell as ItemCell in subviews {
+            cell.hoveredAction = nil
+        }
     }
 
     override func mouseDown(with event: NSEvent) {
         guard let cell = cell(at: event) else { return }
-        let point = convert(event.locationInWindow, from: nil)
-        let pointInCell = NSPoint(x: point.x - cell.frame.minX, y: point.y - cell.frame.minY)
-        if let action = cell.action(at: pointInCell) {
+        if let action = cell.action(at: point(of: event, in: cell)) {
             onAction?(cell.index, action)
         } else {
             onClick?(cell.index)
         }
     }
 
-    private func index(at event: NSEvent) -> Int? {
-        cell(at: event)?.index
+    private func point(of event: NSEvent, in cell: ItemCell) -> NSPoint {
+        let point = convert(event.locationInWindow, from: nil)
+        return NSPoint(x: point.x - cell.frame.minX, y: point.y - cell.frame.minY)
     }
 
     private func cell(at event: NSEvent) -> ItemCell? {
@@ -244,6 +253,14 @@ private final class ItemCell: NSView {
             layer?.borderWidth = isSelected ? 1 : 0
             closeButton.isHidden = !isSelected
             minimizeButton.isHidden = !isSelected
+            if !isSelected { hoveredAction = nil }
+        }
+    }
+
+    var hoveredAction: SwitcherCellAction? {
+        didSet {
+            closeButton.isHighlighted = hoveredAction == .close
+            minimizeButton.isHighlighted = hoveredAction == .minimize
         }
     }
 
@@ -270,7 +287,7 @@ private final class ItemCell: NSView {
         }
         [thumbnailView, iconView, label, badges, closeButton, minimizeButton].forEach(addSubview)
         if let number {
-            let badge = Badge(text: "\(number)", tooltip: "Press \(number)")
+            let badge = Badge(text: "\(number)", tooltip: "Press \(number)", subtle: true)
             numberBadge = badge
             addSubview(badge)
         }
@@ -280,10 +297,10 @@ private final class ItemCell: NSView {
         let inset = metrics.inset
         switch metrics.style {
         case .thumbnails:
-            iconView.frame = NSRect(x: inset, y: inset + 1, width: metrics.iconSize, height: metrics.iconSize)
-            label.font = .systemFont(ofSize: 12, weight: .medium)
+            iconView.frame = NSRect(x: inset - 2, y: inset, width: metrics.iconSize, height: metrics.iconSize)
+            label.font = .systemFont(ofSize: 13, weight: .medium)
             label.stringValue = item.title
-            label.frame = NSRect(x: inset + metrics.iconSize + 6, y: inset + 2, width: frame.width - inset * 2 - metrics.iconSize - 6, height: 16)
+            label.frame = NSRect(x: inset + metrics.iconSize + 4, y: inset + 7, width: frame.width - inset * 2 - metrics.iconSize - 4, height: 18)
             thumbnailView.imageScaling = .scaleAxesIndependently
             thumbnailView.wantsLayer = true
             thumbnailView.layer?.cornerRadius = 5
@@ -315,8 +332,8 @@ private final class ItemCell: NSView {
         guard let numberBadge else { return }
         let size = numberBadge.fittingSize
         let origin = metrics.style == .thumbnails
-            ? NSPoint(x: thumbnailArea.minX + 4, y: thumbnailArea.maxY - size.height - 4)
-            : NSPoint(x: iconView.frame.minX - 6, y: iconView.frame.maxY - size.height + 2)
+            ? NSPoint(x: thumbnailArea.maxX - size.width - 4, y: thumbnailArea.maxY - size.height - 4)
+            : NSPoint(x: iconView.frame.maxX - size.width + 6, y: iconView.frame.maxY - size.height + 2)
         numberBadge.frame = NSRect(origin: origin, size: size)
     }
 
@@ -389,22 +406,37 @@ private final class ItemCell: NSView {
 }
 
 private final class CellButton: NSView {
-    static let side: CGFloat = 18
+    static let side: CGFloat = 16
+    private let image = NSImageView()
 
     init(symbol: String, tooltip: String) {
         super.init(frame: .zero)
         toolTip = tooltip
         wantsLayer = true
-        layer?.backgroundColor = NSColor.black.withAlphaComponent(0.65).cgColor
         layer?.cornerRadius = Self.side / 2
-        layer?.borderColor = NSColor.white.withAlphaComponent(0.2).cgColor
+        layer?.borderColor = NSColor.black.withAlphaComponent(0.2).cgColor
         layer?.borderWidth = 0.5
-        let image = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: tooltip) ?? NSImage())
-        image.symbolConfiguration = .init(pointSize: 9, weight: .bold)
-        image.contentTintColor = .white
+        layer?.shadowColor = NSColor.white.cgColor
+        layer?.shadowOffset = .zero
+        layer?.shadowRadius = 3
+        image.image = NSImage(systemSymbolName: symbol, accessibilityDescription: tooltip)
+        image.symbolConfiguration = .init(pointSize: 8, weight: .bold)
         image.frame = NSRect(x: 0, y: 0, width: Self.side, height: Self.side)
         image.imageAlignment = .alignCenter
         addSubview(image)
+        updateAppearance()
+    }
+
+    var isHighlighted = false {
+        didSet {
+            if isHighlighted != oldValue { updateAppearance() }
+        }
+    }
+
+    private func updateAppearance() {
+        layer?.backgroundColor = NSColor.white.withAlphaComponent(isHighlighted ? 1 : 0.8).cgColor
+        layer?.shadowOpacity = isHighlighted ? 0.8 : 0
+        image.contentTintColor = .black.withAlphaComponent(isHighlighted ? 1 : 0.7)
     }
 
     required init?(coder: NSCoder) { nil }
@@ -412,8 +444,10 @@ private final class CellButton: NSView {
 
 private final class Badge: NSView {
     private let content: NSView
+    private let subtle: Bool
 
-    init(text: String? = nil, symbol: String? = nil, tooltip: String) {
+    init(text: String? = nil, symbol: String? = nil, tooltip: String, subtle: Bool = false) {
+        self.subtle = subtle
         if let symbol {
             let image = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: tooltip) ?? NSImage())
             image.symbolConfiguration = .init(pointSize: 10, weight: .bold)
@@ -421,15 +455,15 @@ private final class Badge: NSView {
             content = image
         } else {
             let label = NSTextField(labelWithString: text ?? "")
-            label.font = .monospacedDigitSystemFont(ofSize: 11, weight: .bold)
-            label.textColor = .white
+            label.font = .monospacedDigitSystemFont(ofSize: subtle ? 10 : 11, weight: subtle ? .semibold : .bold)
+            label.textColor = subtle ? .white.withAlphaComponent(0.7) : .white
             content = label
         }
         super.init(frame: .zero)
         toolTip = tooltip
         wantsLayer = true
-        layer?.backgroundColor = NSColor.black.withAlphaComponent(0.65).cgColor
-        layer?.cornerRadius = 5
+        layer?.backgroundColor = NSColor.black.withAlphaComponent(subtle ? 0.3 : 0.65).cgColor
+        layer?.cornerRadius = subtle ? 4 : 5
         addSubview(content)
     }
 
@@ -437,7 +471,8 @@ private final class Badge: NSView {
 
     override var fittingSize: NSSize {
         let size = content.fittingSize
-        return NSSize(width: max(size.width + 8, 18), height: 18)
+        let side: CGFloat = subtle ? 15 : 18
+        return NSSize(width: max(size.width + (subtle ? 6 : 8), side), height: side)
     }
 
     override var intrinsicContentSize: NSSize { fittingSize }
