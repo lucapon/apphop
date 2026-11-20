@@ -165,6 +165,7 @@ enum Preferences {
         static let showMinimized = "showMinimized"
         static let showHidden = "showHidden"
         static let onePerApp = "onePerApp"
+        static let showNumbers = "showNumbers"
         static let excludedApps = "excludedApps"
         static let disabledSymbolicHotKeys = "disabledSymbolicHotKeys"
         static let askedScreenRecording = "askedScreenRecording"
@@ -178,6 +179,7 @@ enum Preferences {
             Key.showMinimized: true,
             Key.showHidden: true,
             Key.onePerApp: false,
+            Key.showNumbers: true,
         ])
     }
 
@@ -246,6 +248,10 @@ enum Preferences {
 
     static var showHidden: Bool {
         UserDefaults.standard.bool(forKey: Key.showHidden)
+    }
+
+    static var showNumbers: Bool {
+        UserDefaults.standard.bool(forKey: Key.showNumbers)
     }
 
     static var onePerApp: Bool {

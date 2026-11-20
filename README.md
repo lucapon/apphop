@@ -20,6 +20,7 @@ A keyboard-driven window switcher for the macOS menu bar. Hold **⌥** and press
 | ⇧ | Go back, together with ⇥ |
 | ← → ↑ ↓ | Move through windows |
 | Release ⌥, ↩ or Space | Switch to the selected window |
+| 1 … 9 | Switch to the window with that number |
 | W | Close the window |
 | M | Minimize or restore the window |
 | H | Hide or show the app |

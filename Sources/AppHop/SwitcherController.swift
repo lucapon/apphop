@@ -19,6 +19,7 @@ final class SwitcherController {
     private var activeShortcut: SwitchShortcut?
     private var style = Preferences.style
     private var size = Preferences.size
+    private var showNumbers = Preferences.showNumbers
     private var recorder: ((Int, CGEventFlags) -> Void)?
 
     /// Short delay before showing the panel, so that a quick press and release just switches to the previous window.
@@ -137,7 +138,21 @@ final class SwitcherController {
         }
     }
 
+    private static let numberKeys: [Int: Int] = [
+        kVK_ANSI_1: 1, kVK_ANSI_2: 2, kVK_ANSI_3: 3, kVK_ANSI_4: 4, kVK_ANSI_5: 5,
+        kVK_ANSI_6: 6, kVK_ANSI_7: 7, kVK_ANSI_8: 8, kVK_ANSI_9: 9,
+        kVK_ANSI_Keypad1: 1, kVK_ANSI_Keypad2: 2, kVK_ANSI_Keypad3: 3, kVK_ANSI_Keypad4: 4, kVK_ANSI_Keypad5: 5,
+        kVK_ANSI_Keypad6: 6, kVK_ANSI_Keypad7: 7, kVK_ANSI_Keypad8: 8, kVK_ANSI_Keypad9: 9,
+    ]
+
     private func handleKey(_ keyCode: Int, event: CGEvent) {
+        if showNumbers, let number = Self.numberKeys[keyCode] {
+            if items.indices.contains(number - 1) {
+                selection = number - 1
+                confirm()
+            }
+            return
+        }
         switch keyCode {
         case kVK_LeftArrow: move(-1)
         case kVK_RightArrow: move(1)
@@ -165,6 +180,7 @@ final class SwitcherController {
         isActive = true
         style = Preferences.style
         size = Preferences.size
+        showNumbers = Preferences.showNumbers
 
         let frontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier
         let first = items.count > 1 && items[0].pid == frontmost ? 1 : 0
@@ -184,7 +200,7 @@ final class SwitcherController {
 
     private func present() {
         guard isActive else { return }
-        panel.show(items, selection: selection, style: style, size: size) { [thumbnailer] id in
+        panel.show(items, selection: selection, style: style, size: size, showNumbers: showNumbers) { [thumbnailer] id in
             thumbnailer.image(for: id)
         }
     }

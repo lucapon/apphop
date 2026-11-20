@@ -90,7 +90,10 @@ final class SwitcherPanel {
         grid.onAction = { [weak self] index, action in self?.onAction?(index, action) }
     }
 
-    func show(_ items: [SwitcherItem], selection: Int, style: SwitcherStyle, size: SwitcherSize, thumbnail: (CGWindowID) -> NSImage?) {
+    func show(
+        _ items: [SwitcherItem], selection: Int, style: SwitcherStyle, size: SwitcherSize, showNumbers: Bool,
+        thumbnail: (CGWindowID) -> NSImage?
+    ) {
         metrics = Metrics(style: style, size: size)
         let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
         guard let screen else { return }
@@ -120,7 +123,8 @@ final class SwitcherPanel {
             )
             let view = ItemCell(
                 frame: NSRect(origin: origin, size: cell), index: index, item: item,
-                metrics: metrics, thumbnail: style == .thumbnails ? thumbnail(item.windowID) : nil
+                metrics: metrics, thumbnail: style == .thumbnails ? thumbnail(item.windowID) : nil,
+                number: showNumbers && index < 9 ? index + 1 : nil
             )
             grid.addSubview(view)
             return view
@@ -231,6 +235,7 @@ private final class ItemCell: NSView {
     private let badges = NSStackView()
     private let closeButton = CellButton(symbol: "xmark", tooltip: "Close")
     private let minimizeButton: CellButton
+    private var numberBadge: Badge?
 
     var isSelected = false {
         didSet {
@@ -242,7 +247,7 @@ private final class ItemCell: NSView {
         }
     }
 
-    init(frame: NSRect, index: Int, item: SwitcherItem, metrics: Metrics, thumbnail: NSImage?) {
+    init(frame: NSRect, index: Int, item: SwitcherItem, metrics: Metrics, thumbnail: NSImage?, number: Int?) {
         self.index = index
         self.windowID = item.windowID
         self.metrics = metrics
@@ -264,6 +269,11 @@ private final class ItemCell: NSView {
             badges.addArrangedSubview(badge)
         }
         [thumbnailView, iconView, label, badges, closeButton, minimizeButton].forEach(addSubview)
+        if let number {
+            let badge = Badge(text: "\(number)", tooltip: "Press \(number)")
+            numberBadge = badge
+            addSubview(badge)
+        }
         closeButton.isHidden = true
         minimizeButton.isHidden = true
 
@@ -289,6 +299,7 @@ private final class ItemCell: NSView {
         }
         layoutBadges()
         layoutButtons()
+        layoutNumber()
     }
 
     required init?(coder: NSCoder) { nil }
@@ -298,6 +309,15 @@ private final class ItemCell: NSView {
         if closeButton.frame.insetBy(dx: -2, dy: -2).contains(point) { return .close }
         if minimizeButton.frame.insetBy(dx: -2, dy: -2).contains(point) { return .minimize }
         return nil
+    }
+
+    private func layoutNumber() {
+        guard let numberBadge else { return }
+        let size = numberBadge.fittingSize
+        let origin = metrics.style == .thumbnails
+            ? NSPoint(x: thumbnailArea.minX + 4, y: thumbnailArea.maxY - size.height - 4)
+            : NSPoint(x: iconView.frame.minX - 6, y: iconView.frame.maxY - size.height + 2)
+        numberBadge.frame = NSRect(origin: origin, size: size)
     }
 
     private func layoutButtons() {
