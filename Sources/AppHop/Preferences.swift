@@ -29,6 +29,7 @@ enum HoldModifier: String, CaseIterable, Identifiable {
 struct SwitchShortcut: Equatable {
     static let defaultValue = SwitchShortcut(modifier: .option, keyCode: kVK_Tab)
     static let defaultList = [defaultValue]
+    static let systemSwitcher = SwitchShortcut(modifier: .command, keyCode: kVK_Tab)
 
     let modifier: HoldModifier
     let keyCode: Int

@@ -107,6 +107,15 @@ final class SettingsModel: ObservableObject {
         apply(SwitchShortcut.defaultList)
     }
 
+    var replacesSystemSwitcher: Bool {
+        shortcuts.contains(.systemSwitcher)
+    }
+
+    func setReplacesSystemSwitcher(_ enabled: Bool) {
+        guard enabled != replacesSystemSwitcher else { return }
+        apply(enabled ? shortcuts + [.systemSwitcher] : shortcuts.filter { $0 != .systemSwitcher })
+    }
+
     func removeShortcut(at index: Int) {
         guard shortcuts.indices.contains(index) else { return }
         var newShortcuts = shortcuts
@@ -349,6 +358,11 @@ struct GeneralSettingsView: View {
                             .disabled(model.isRecording)
                     }
                 }
+                Toggle(isOn: Binding(get: { model.replacesSystemSwitcher }, set: model.setReplacesSystemSwitcher)) {
+                    Text("Replace the macOS app switcher")
+                    Text("Adds ⌘⇥ as a shortcut. The macOS ⌘⇥ is turned off while AppHop is running and turned back on when it quits.")
+                }
+                .disabled(model.isRecording)
             } header: {
                 Text("Shortcuts")
             } footer: {
