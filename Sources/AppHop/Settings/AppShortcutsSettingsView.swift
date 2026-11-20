@@ -46,7 +46,7 @@ struct AppShortcutsSettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.red)
                 } else {
-                    Footnote("Press the shortcut of an app to bring its last used window to the front, press it again to go through its other windows. If the app isn't open, it's launched.")
+                    Footnote("Press the shortcut of an app to bring its last used window to the front, press it again to go through its other windows. Apps that aren't open are left closed.")
                 }
             }
         }

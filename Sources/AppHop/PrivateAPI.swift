@@ -107,6 +107,15 @@ enum PrivateAPI {
     }
 
     /// Brings the window to the front, switching to its Space if needed. Returns false if the APIs aren't available.
+    /// Brings an app to the front without choosing one of its windows.
+    static func makeFrontProcess(pid: pid_t) -> Bool {
+        guard let getProcessForPID, let setFrontProcess else { return false }
+        var psn = ProcessSerialNumber()
+        guard getProcessForPID(pid, &psn) == noErr else { return false }
+        let userGenerated: UInt32 = 0x200
+        return setFrontProcess(&psn, 0, userGenerated) == .success
+    }
+
     static func makeFrontWindow(pid: pid_t, windowID: CGWindowID) -> Bool {
         guard let getProcessForPID, let setFrontProcess, let postEventRecord else { return false }
         var psn = ProcessSerialNumber()

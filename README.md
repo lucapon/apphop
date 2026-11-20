@@ -9,7 +9,7 @@ A keyboard-driven window switcher for the macOS menu bar. Hold **⌥** and press
 - **Minimized windows and hidden apps** can be shown or left out
 - **One window per app** or all of them
 - **Excluded apps** that never appear in the switcher
-- **App shortcuts**: a shortcut for each app brings its last used window to the front, and pressing it again goes through its other windows. If the app isn't open, it's launched
+- **App shortcuts**: a shortcut for each app brings its last used window to the front, and pressing it again goes through its other windows. Apps that aren't open are left closed
 - **Customizable shortcuts**: hold ⌥, ⌘ or ⌃ and press any key, and add as many shortcuts as you like. With ⌘⇥ AppHop replaces the system app switcher, which is turned back on when AppHop quits
 
 ## Usage

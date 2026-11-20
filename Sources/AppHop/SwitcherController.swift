@@ -260,7 +260,10 @@ final class SwitcherController {
         let windows = store.items(ofApp: bundleID)
         guard !windows.isEmpty else {
             appCycle = nil
-            launch(bundleID)
+            if let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first,
+               !PrivateAPI.makeFrontProcess(pid: app.processIdentifier) {
+                app.activate()
+            }
             return
         }
         let ids = windows.map(\.windowID)
@@ -280,17 +283,6 @@ final class SwitcherController {
         guard let item = windows.first(where: { $0.windowID == order[next] }) else { return }
         store.noteFocused(item.windowID)
         WindowActions.focus(item)
-    }
-
-    /// Opening a running app without windows asks it for a new one.
-    private func launch(_ bundleID: String) {
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
-            NSSound.beep()
-            return
-        }
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.activates = true
-        NSWorkspace.shared.openApplication(at: url, configuration: configuration)
     }
 
     // MARK: - Window actions
