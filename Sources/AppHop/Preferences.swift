@@ -58,6 +58,45 @@ struct SwitchShortcut: Equatable {
     }
 }
 
+/// Brings the windows of an app to the front, one after another at each press.
+struct AppShortcut: Equatable {
+    static let modifierFlags: CGEventFlags = [.maskControl, .maskAlternate, .maskShift, .maskCommand]
+    private static let symbols: [(CGEventFlags, String)] = [
+        (.maskControl, "⌃"), (.maskAlternate, "⌥"), (.maskShift, "⇧"), (.maskCommand, "⌘"),
+    ]
+
+    let bundleID: String
+    let modifiers: CGEventFlags
+    let keyCode: Int
+
+    init(bundleID: String, modifiers: CGEventFlags, keyCode: Int) {
+        self.bundleID = bundleID
+        self.modifiers = modifiers.intersection(Self.modifierFlags)
+        self.keyCode = keyCode
+    }
+
+    var keys: [String] {
+        Self.symbols.filter { modifiers.contains($0.0) }.map(\.1) + [KeyNames.name(for: keyCode)]
+    }
+
+    var displayString: String {
+        keys.joined()
+    }
+
+    func matches(keyCode: Int, flags: CGEventFlags) -> Bool {
+        keyCode == self.keyCode && flags.intersection(Self.modifierFlags) == modifiers
+    }
+
+    func hasSameKeys(as other: AppShortcut) -> Bool {
+        keyCode == other.keyCode && modifiers == other.modifiers
+    }
+
+    /// Also with ⇧, which goes back in the switcher.
+    func conflicts(with shortcut: SwitchShortcut) -> Bool {
+        keyCode == shortcut.keyCode && modifiers.subtracting(.maskShift) == shortcut.modifier.flag
+    }
+}
+
 enum SwitcherStyle: String, CaseIterable, Identifiable {
     case thumbnails, icons
 
@@ -117,6 +156,7 @@ enum WindowScope: String, CaseIterable, Identifiable {
 enum Preferences {
     enum Key {
         static let shortcuts = "shortcuts"
+        static let appShortcuts = "appShortcuts"
         static let legacyHoldModifier = "holdModifier"
         static let legacyKeyCode = "keyCode"
         static let style = "style"
@@ -159,6 +199,23 @@ enum Preferences {
             defaults.set(newValue.map { ["modifier": $0.modifier.rawValue, "keyCode": $0.keyCode] }, forKey: Key.shortcuts)
             defaults.removeObject(forKey: Key.legacyHoldModifier)
             defaults.removeObject(forKey: Key.legacyKeyCode)
+        }
+    }
+
+    static var appShortcuts: [AppShortcut] {
+        get {
+            let stored = UserDefaults.standard.array(forKey: Key.appShortcuts) as? [[String: Any]] ?? []
+            return stored.compactMap { entry in
+                guard let bundleID = entry["bundleID"] as? String,
+                      let modifiers = entry["modifiers"] as? Int,
+                      let keyCode = entry["keyCode"] as? Int
+                else { return nil }
+                return AppShortcut(bundleID: bundleID, modifiers: CGEventFlags(rawValue: UInt64(modifiers)), keyCode: keyCode)
+            }
+        }
+        set {
+            let stored = newValue.map { ["bundleID": $0.bundleID, "modifiers": Int($0.modifiers.rawValue), "keyCode": $0.keyCode] as [String: Any] }
+            UserDefaults.standard.set(stored, forKey: Key.appShortcuts)
         }
     }
 

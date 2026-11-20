@@ -31,13 +31,14 @@ struct AppInfo: Identifiable {
 }
 
 enum SettingsPane: String, CaseIterable, Identifiable {
-    case general, appearance, windows
+    case general, appShortcuts, appearance, windows
 
     var id: Self { self }
 
     var title: String {
         switch self {
         case .general: "General"
+        case .appShortcuts: "App Shortcuts"
         case .appearance: "Appearance"
         case .windows: "Windows"
         }
@@ -46,6 +47,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .general: "gearshape"
+        case .appShortcuts: "command"
         case .appearance: "paintbrush"
         case .windows: "macwindow.on.rectangle"
         }
@@ -61,11 +63,26 @@ final class SettingsModel: ObservableObject {
     @Published var errorMessage: String?
     @Published private(set) var excludedApps = Preferences.excludedApps.map(AppInfo.init(bundleID:))
     @Published private(set) var shortcuts = Preferences.shortcuts
-    /// The index of the shortcut being changed, or `shortcuts.count` when adding a new one.
-    @Published private(set) var recordingIndex: Int?
+    @Published private(set) var appShortcuts = Preferences.appShortcuts
+    @Published private(set) var recording: RecordingTarget?
     @Published var shortcutError: String?
+    @Published var appShortcutError: String?
 
-    var isRecording: Bool { recordingIndex != nil }
+    enum RecordingTarget: Equatable {
+        /// The index of the shortcut being changed, or `shortcuts.count` when adding a new one.
+        case switcher(Int)
+        case app(String)
+    }
+
+    var isRecording: Bool { recording != nil }
+
+    var recordingIndex: Int? {
+        if case .switcher(let index) = recording { index } else { nil }
+    }
+
+    var recordingApp: String? {
+        if case .app(let bundleID) = recording { bundleID } else { nil }
+    }
 
     private let switcher: SwitcherController
 
@@ -82,25 +99,31 @@ final class SettingsModel: ObservableObject {
     // MARK: Shortcut
 
     func addShortcut() {
-        startRecording(at: shortcuts.count)
+        startRecording(.switcher(shortcuts.count))
     }
 
     func changeShortcut(at index: Int) {
-        startRecording(at: index)
+        startRecording(.switcher(index))
     }
 
-    private func startRecording(at index: Int) {
+    private func startRecording(_ target: RecordingTarget) {
         guard !isRecording else { return }
         shortcutError = nil
-        recordingIndex = index
+        appShortcutError = nil
+        recording = target
         switcher.startRecording { [weak self] keyCode, flags in
-            self?.record(keyCode: keyCode, flags: flags)
+            guard let self else { return }
+            switch self.recording {
+            case .switcher(let index): self.record(keyCode: keyCode, flags: flags, at: index)
+            case .app(let bundleID): self.recordAppShortcut(keyCode: keyCode, flags: flags, for: bundleID)
+            case nil: break
+            }
         }
     }
 
     func cancelRecording() {
         switcher.stopRecording()
-        recordingIndex = nil
+        recording = nil
     }
 
     func resetShortcuts() {
@@ -123,7 +146,7 @@ final class SettingsModel: ObservableObject {
         apply(newShortcuts)
     }
 
-    private func record(keyCode: Int, flags: CGEventFlags) {
+    private func record(keyCode: Int, flags: CGEventFlags, at index: Int) {
         let modifiers = HoldModifier.allCases.filter { flags.contains($0.flag) }
         if modifiers.isEmpty, keyCode == kVK_Escape {
             cancelRecording()
@@ -133,10 +156,13 @@ final class SettingsModel: ObservableObject {
             shortcutError = "Hold just one of ⌥, ⌘ or ⌃ while you press the key."
             return
         }
-        guard let index = recordingIndex else { return }
         let shortcut = SwitchShortcut(modifier: modifier, keyCode: keyCode)
         if let existing = shortcuts.firstIndex(of: shortcut), existing != index {
             shortcutError = "\(shortcut.displayString) is already a shortcut. Press a different one."
+            return
+        }
+        if let appShortcut = appShortcuts.first(where: { $0.conflicts(with: shortcut) }) {
+            shortcutError = "\(appShortcut.displayString) already opens \(AppInfo(bundleID: appShortcut.bundleID).name). Press a different one."
             return
         }
         cancelRecording()
@@ -153,6 +179,73 @@ final class SettingsModel: ObservableObject {
         Preferences.shortcuts = newShortcuts
         shortcuts = newShortcuts
         shortcutError = nil
+        switcher.applyShortcut()
+    }
+
+    // MARK: App shortcuts
+
+    var runningAppsWithoutShortcut: [AppInfo] {
+        let assigned = Set(appShortcuts.map(\.bundleID))
+        return NSWorkspace.shared.runningApplications
+            .filter { app in
+                guard app.activationPolicy == .regular, let id = app.bundleIdentifier else { return false }
+                return id != Bundle.main.bundleIdentifier && !assigned.contains(id)
+            }
+            .map(AppInfo.init(running:))
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    func recordAppShortcut(for bundleID: String) {
+        startRecording(.app(bundleID))
+    }
+
+    func chooseAppForShortcut() {
+        let panel = NSOpenPanel()
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.allowedContentTypes = [.application]
+        panel.prompt = "Choose"
+        panel.message = "Choose the app to open with a shortcut"
+        if panel.runModal() == .OK, let bundleID = panel.url.flatMap(Bundle.init(url:))?.bundleIdentifier {
+            recordAppShortcut(for: bundleID)
+        }
+    }
+
+    func removeAppShortcut(for bundleID: String) {
+        applyAppShortcuts(appShortcuts.filter { $0.bundleID != bundleID })
+    }
+
+    private func recordAppShortcut(keyCode: Int, flags: CGEventFlags, for bundleID: String) {
+        let shortcut = AppShortcut(bundleID: bundleID, modifiers: flags, keyCode: keyCode)
+        if shortcut.modifiers.isEmpty, keyCode == kVK_Escape {
+            cancelRecording()
+            return
+        }
+        guard !shortcut.modifiers.subtracting(.maskShift).isEmpty else {
+            appShortcutError = "Hold at least one of ⌘, ⌥ or ⌃ while you press the key."
+            return
+        }
+        if let other = appShortcuts.first(where: { $0.bundleID != bundleID && $0.hasSameKeys(as: shortcut) }) {
+            appShortcutError = "\(shortcut.displayString) already opens \(AppInfo(bundleID: other.bundleID).name). Press a different one."
+            return
+        }
+        if shortcuts.contains(where: shortcut.conflicts(with:)) {
+            appShortcutError = "\(shortcut.displayString) opens the switcher. Press a different one."
+            return
+        }
+        cancelRecording()
+        var newShortcuts = appShortcuts
+        if let index = newShortcuts.firstIndex(where: { $0.bundleID == bundleID }) {
+            newShortcuts[index] = shortcut
+        } else {
+            newShortcuts.append(shortcut)
+        }
+        applyAppShortcuts(newShortcuts)
+    }
+
+    private func applyAppShortcuts(_ newShortcuts: [AppShortcut]) {
+        Preferences.appShortcuts = newShortcuts
+        appShortcuts = newShortcuts
+        appShortcutError = nil
         switcher.applyShortcut()
     }
 
@@ -277,6 +370,7 @@ struct SettingsView: View {
             Group {
                 switch pane {
                 case .general: GeneralSettingsView(model: model)
+                case .appShortcuts: AppShortcutsSettingsView(model: model)
                 case .appearance: AppearanceSettingsView(model: model)
                 case .windows: WindowSettingsView(model: model)
                 }
@@ -319,30 +413,14 @@ struct GeneralSettingsView: View {
                         HStack {
                             KeyCaps(keys: shortcut.keys)
                             Spacer()
-                            Button {
+                            IconButton(symbol: "square.and.pencil", help: "Change shortcut") {
                                 model.changeShortcut(at: index)
-                            } label: {
-                                Image(systemName: "square.and.pencil")
-                                    .font(.system(size: 15))
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: 22, height: 22)
-                                    .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
                             .disabled(model.isRecording || !model.accessibility)
-                            .help("Change shortcut")
-                            Button {
+                            IconButton(symbol: "trash", help: "Remove shortcut") {
                                 model.removeShortcut(at: index)
-                            } label: {
-                                Image(systemName: "trash")
-                                    .font(.system(size: 15))
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: 22, height: 22)
-                                    .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
                             .disabled(model.isRecording)
-                            .help("Remove shortcut")
                         }
                     }
                 }
@@ -423,6 +501,104 @@ struct GeneralSettingsView: View {
             Button("OK") {}
         } message: { message in
             Text(message)
+        }
+    }
+}
+
+private struct IconButton: View {
+    let symbol: String
+    let help: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 15))
+                .foregroundStyle(.secondary)
+                .frame(width: 22, height: 22)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
+}
+
+struct AppShortcutsSettingsView: View {
+    @ObservedObject var model: SettingsModel
+
+    private var newAppBeingRecorded: String? {
+        guard let bundleID = model.recordingApp, !model.appShortcuts.contains(where: { $0.bundleID == bundleID }) else { return nil }
+        return bundleID
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                if model.appShortcuts.isEmpty, newAppBeingRecorded == nil {
+                    Text("No app shortcuts")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(model.appShortcuts, id: \.bundleID) { shortcut in
+                    row(for: AppInfo(bundleID: shortcut.bundleID), shortcut: shortcut)
+                }
+                if let bundleID = newAppBeingRecorded {
+                    row(for: AppInfo(bundleID: bundleID), shortcut: nil)
+                }
+                Menu("Add App…") {
+                    ForEach(model.runningAppsWithoutShortcut) { app in
+                        Button {
+                            model.recordAppShortcut(for: app.bundleID)
+                        } label: {
+                            Label {
+                                Text(app.name)
+                            } icon: {
+                                AppIconView(icon: app.icon)
+                            }
+                        }
+                    }
+                    Divider()
+                    Button("Other App…", action: model.chooseAppForShortcut)
+                }
+                .fixedSize()
+                .disabled(model.isRecording || !model.accessibility)
+            } header: {
+                Text("App Shortcuts")
+            } footer: {
+                if let error = model.appShortcutError {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                } else {
+                    Footnote("Press the shortcut of an app to bring its last used window to the front, press it again to go through its other windows. If the app isn't open, it's launched.")
+                }
+            }
+        }
+        .settingsPage(model)
+        .onDisappear {
+            if model.isRecording { model.cancelRecording() }
+        }
+    }
+
+    private func row(for app: AppInfo, shortcut: AppShortcut?) -> some View {
+        HStack {
+            AppIconView(icon: app.icon)
+            Text(app.name)
+            Spacer()
+            if model.recordingApp == app.bundleID {
+                Text("Press a shortcut…")
+                    .foregroundStyle(Color.accentColor)
+                Button("Cancel", action: model.cancelRecording)
+            } else if let shortcut {
+                KeyCaps(keys: shortcut.keys)
+                IconButton(symbol: "square.and.pencil", help: "Change shortcut") {
+                    model.recordAppShortcut(for: app.bundleID)
+                }
+                .disabled(model.isRecording || !model.accessibility)
+                IconButton(symbol: "trash", help: "Remove shortcut") {
+                    model.removeAppShortcut(for: app.bundleID)
+                }
+                .disabled(model.isRecording)
+            }
         }
     }
 }

@@ -12,6 +12,9 @@ final class SwitcherController {
     private var pendingPresentation: DispatchWorkItem?
     private var swallowedKeys = Set<Int>()
     private var shortcuts = Preferences.shortcuts
+    private var appShortcuts = Preferences.appShortcuts
+    /// The windows that an app shortcut is going through, in a fixed order, and the one it brought to the front.
+    private var appCycle: (bundleID: String, windows: [CGWindowID], index: Int)?
     /// The shortcut that opened the switcher: releasing its modifier switches.
     private var activeShortcut: SwitchShortcut?
     private var style = Preferences.style
@@ -34,6 +37,7 @@ final class SwitcherController {
 
     func applyShortcut() {
         shortcuts = Preferences.shortcuts
+        appShortcuts = Preferences.appShortcuts
         updateSymbolicHotKeys()
     }
 
@@ -98,6 +102,13 @@ final class SwitcherController {
                     activeShortcut = shortcut
                 } else {
                     return false
+                }
+                swallowedKeys.insert(keyCode)
+                return true
+            }
+            if !isActive, let appShortcut = appShortcuts.first(where: { $0.matches(keyCode: keyCode, flags: flags) }) {
+                if event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
+                    cycleWindows(of: appShortcut.bundleID)
                 }
                 swallowedKeys.insert(keyCode)
                 return true
@@ -216,6 +227,46 @@ final class SwitcherController {
         pendingPresentation = nil
         panel.hide()
         items = []
+    }
+
+    // MARK: - App shortcuts
+
+    /// The first press shows the most recently used window of the app, the next ones go through the others.
+    private func cycleWindows(of bundleID: String) {
+        let windows = store.items(ofApp: bundleID)
+        guard !windows.isEmpty else {
+            appCycle = nil
+            launch(bundleID)
+            return
+        }
+        let ids = windows.map(\.windowID)
+        let isFrontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundleID
+        let order: [CGWindowID]
+        let next: Int
+        if let cycle = appCycle, cycle.bundleID == bundleID, isFrontmost,
+           store.mostRecentWindow == cycle.windows[cycle.index] {
+            order = cycle.windows.filter(ids.contains) + ids.filter { !cycle.windows.contains($0) }
+            let current = order.firstIndex(of: cycle.windows[cycle.index]) ?? -1
+            next = (current + 1) % order.count
+        } else {
+            order = ids
+            next = isFrontmost && ids.count > 1 && store.mostRecentWindow == ids[0] ? 1 : 0
+        }
+        appCycle = (bundleID, order, next)
+        guard let item = windows.first(where: { $0.windowID == order[next] }) else { return }
+        store.noteFocused(item.windowID)
+        WindowActions.focus(item)
+    }
+
+    /// Opening a running app without windows asks it for a new one.
+    private func launch(_ bundleID: String) {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
+            NSSound.beep()
+            return
+        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        NSWorkspace.shared.openApplication(at: url, configuration: configuration)
     }
 
     // MARK: - Window actions

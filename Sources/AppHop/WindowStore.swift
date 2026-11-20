@@ -84,7 +84,13 @@ final class WindowStore {
 
     // MARK: - Switcher items
 
-    func items() -> [SwitcherItem] {
+    var mostRecentWindow: CGWindowID? {
+        recent.first
+    }
+
+    /// With an app, all of its windows, regardless of the switcher settings.
+    func items(ofApp bundleID: String? = nil) -> [SwitcherItem] {
+        let forApp = bundleID != nil
         let cgWindows = currentCGWindows()
         for id in windows.keys where cgWindows[id] == nil {
             windows[id] = nil
@@ -113,6 +119,7 @@ final class WindowStore {
         var appsShown = Set<pid_t>()
         for id in recent + others {
             if let ownWindow = ownWindows[id] {
+                if forApp { continue }
                 if ownWindow.isMiniaturized, !showMinimized { continue }
                 if NSApp.isHidden, !showHidden { continue }
                 let spaces = PrivateAPI.spaces(of: id)
@@ -132,20 +139,21 @@ final class WindowStore {
             }
             guard let window = windows[id], let app = apps[window.pid], let cgWindow = cgWindows[id] else { continue }
             guard cgWindow.layer == 0, cgWindow.bounds.width >= 50, cgWindow.bounds.height >= 50 else { continue }
-            if let bundleID = app.bundleIdentifier, excluded.contains(bundleID) { continue }
+            if let bundleID, app.bundleIdentifier != bundleID { continue }
+            if !forApp, let bundleID = app.bundleIdentifier, excluded.contains(bundleID) { continue }
 
             let isHidden = app.isHidden
-            if window.isMinimized, !showMinimized { continue }
-            if isHidden, !showHidden { continue }
+            if window.isMinimized, !showMinimized, !forApp { continue }
+            if isHidden, !showHidden, !forApp { continue }
 
             let spaces = PrivateAPI.spaces(of: id)
             let isVisibleWindow = !window.isMinimized && !isHidden
             // Inactive tabs of a tabbed window are windows without a Space.
             if spaces.isEmpty, isVisibleWindow { continue }
             let isOnCurrentSpace = spaces.isEmpty || spaces.contains(where: layout.current.contains)
-            if scope == .currentSpace, !isOnCurrentSpace, isVisibleWindow { continue }
+            if scope == .currentSpace, !isOnCurrentSpace, isVisibleWindow, !forApp { continue }
 
-            if onePerApp, !appsShown.insert(window.pid).inserted { continue }
+            if onePerApp, !forApp, !appsShown.insert(window.pid).inserted { continue }
 
             var spaceNumber: Int?
             if !isOnCurrentSpace, layout.ordered.count > 1, let space = spaces.first,
