@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -8,6 +9,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var permissionTimer: Timer?
     private var signalSources: [DispatchSourceSignal] = []
+    private let updates = UpdateChecker.shared
+    private var updateItem: NSMenuItem?
+    private var updateObserver: AnyCancellable?
     private lazy var settings = SettingsWindowController { [unowned self] in
         SettingsModel(switcher: self.switcher)
     }
@@ -16,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.5)
         handleTerminationSignals()
         setupStatusItem()
+        updates.start()
 
         switcher.applyShortcut()
         NotificationCenter.default.addObserver(
@@ -106,13 +111,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.button?.image?.accessibilityDescription = "AppHop"
 
         let menu = NSMenu()
+        let updateItem = NSMenuItem(title: "", action: #selector(downloadUpdate), keyEquivalent: "")
+        updateItem.target = self
+        updateItem.isHidden = true
+        menu.addItem(updateItem)
+        self.updateItem = updateItem
         let settingsItem = NSMenuItem(title: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
+        let checkItem = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
+        checkItem.target = self
+        menu.addItem(checkItem)
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit AppHop", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         item.menu = menu
         statusItem = item
+        observeUpdates()
+    }
+
+    private func observeUpdates() {
+        updateObserver = updates.$state.sink { [weak self] state in
+            guard let self, let item = self.updateItem else { return }
+            if case .available(let release) = state {
+                item.title = "Download AppHop \(release.version)…"
+                item.isHidden = false
+            } else {
+                item.isHidden = true
+            }
+        }
+    }
+
+    @objc private func downloadUpdate() {
+        updates.download()
+    }
+
+    @objc private func checkForUpdates() {
+        Task {
+            let state = await updates.check()
+            let alert = NSAlert()
+            switch state {
+            case .available(let release):
+                alert.messageText = "AppHop \(release.version) is available"
+                alert.informativeText = "You have version \(UpdateChecker.currentVersion). Download the new version from GitHub and replace the app in your Applications folder."
+                alert.addButton(withTitle: "Download")
+                alert.addButton(withTitle: "Later")
+            case .upToDate:
+                alert.messageText = "AppHop is up to date"
+                alert.informativeText = "Version \(UpdateChecker.currentVersion) is the latest version."
+            default:
+                alert.messageText = "Couldn't check for updates"
+                alert.informativeText = "Check your internet connection and try again."
+            }
+            NSApp.activate(ignoringOtherApps: true)
+            if alert.runModal() == .alertFirstButtonReturn, case .available = state {
+                updates.download()
+            }
+        }
     }
 
     @objc private func showSettings() {

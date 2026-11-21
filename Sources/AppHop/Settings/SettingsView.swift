@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 enum SettingsPane: String, CaseIterable, Identifiable {
-    case general, appShortcuts, appearance, windows
+    case general, appShortcuts, appearance, windows, updates
 
     var id: Self { self }
 
@@ -12,6 +12,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .appShortcuts: "App Shortcuts"
         case .appearance: "Appearance"
         case .windows: "Windows"
+        case .updates: "Updates"
         }
     }
 
@@ -21,6 +22,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .appShortcuts: "command"
         case .appearance: "paintbrush"
         case .windows: "macwindow.on.rectangle"
+        case .updates: "arrow.down.circle"
         }
     }
 }
@@ -49,6 +51,7 @@ struct SettingsView: View {
                 case .appShortcuts: AppShortcutsSettingsView(model: model)
                 case .appearance: AppearanceSettingsView(model: model)
                 case .windows: WindowSettingsView(model: model)
+                case .updates: UpdatesSettingsView(model: model)
                 }
             }
             .navigationTitle(pane.title)

@@ -13,3 +13,4 @@ First release.
 - Number keys 1 to 9 go straight to the window with that number.
 - Quit, close and minimize buttons on the selected preview, and keys to close, minimize, hide or quit.
 - AppHop's own Settings window appears in the switcher.
+- Checks GitHub once a day for a new version, and shows a download link in the menu and in Settings.

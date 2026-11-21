@@ -10,6 +10,7 @@ A keyboard-driven window switcher for the macOS menu bar. Hold **⌥** and press
 - **One window per app** or all of them
 - **Excluded apps** that never appear in the switcher
 - **App shortcuts**: a shortcut for each app brings its last used window to the front, and pressing it again goes through its other windows. Apps that aren't open are left closed
+- **Update check**: AppHop tells you when a new version is out, in the menu bar menu and in Settings
 - **Customizable shortcuts**: hold ⌥, ⌘ or ⌃ and press any key, and add as many shortcuts as you like. With ⌘⇥ AppHop replaces the system app switcher, which is turned back on when AppHop quits
 
 ## Install
@@ -56,13 +57,14 @@ Open them from the menu bar icon → **Settings…** (⌘,), or by launching the
 - **App Shortcuts**: a shortcut for each app
 - **Appearance**: window previews or app icons, size
 - **Windows**: all Spaces or current Space, minimized windows, hidden apps, one window per app, excluded apps
+- **Updates**: check for a new version now or once a day
 
 ## Permissions
 
 - **Accessibility**: required, to see the shortcut and to list, focus and manage windows.
 - **Screen Recording**: only for window previews. Without it, app icons are shown instead. Previews are kept in memory and never leave your Mac.
 
-AppHop makes no network connections.
+AppHop connects to the internet only to check for updates: once a day it asks GitHub for the latest release, and nothing else is sent. You can turn this off in Settings → Updates. New versions are downloaded by hand from the release page.
 
 ## How it works
 
