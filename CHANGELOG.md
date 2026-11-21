@@ -1,13 +1,15 @@
 # Changelog
 
-## Unreleased
-
-- More than one shortcut can open the switcher: add, change or remove them in Settings → General.
-- App shortcuts: bring an app's windows to the front one after another, if the app is open.
-- Number keys 1 to 9 in the switcher go straight to the window with that number.
-- Minimized windows come after the others in the switcher.
-- Close, minimize and quit buttons on the selected preview.
-
 ## 1.0.0
 
-- First release: window switcher with previews or app icons, windows from all Spaces, configurable shortcut, window actions (close, minimize, hide, quit) and excluded apps.
+First release.
+
+- Window switcher with live previews or app icons, in three sizes, with a compact grid on wide screens.
+- Windows from all Spaces, marked with the number of their desktop, or from the current Space only.
+- Minimized windows and hidden apps can be shown or left out. Minimized windows come after the others.
+- One window per app or all of them, and excluded apps that never appear in the switcher.
+- More than one shortcut can open the switcher: add, change or remove them in Settings → General. With ⌘⇥ AppHop can replace the macOS app switcher.
+- App shortcuts: bring an app's windows to the front one after another, if the app is open.
+- Number keys 1 to 9 go straight to the window with that number.
+- Quit, close and minimize buttons on the selected preview, and keys to close, minimize, hide or quit.
+- AppHop's own Settings window appears in the switcher.

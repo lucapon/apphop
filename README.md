@@ -12,6 +12,25 @@ A keyboard-driven window switcher for the macOS menu bar. Hold **⌥** and press
 - **App shortcuts**: a shortcut for each app brings its last used window to the front, and pressing it again goes through its other windows. Apps that aren't open are left closed
 - **Customizable shortcuts**: hold ⌥, ⌘ or ⌃ and press any key, and add as many shortcuts as you like. With ⌘⇥ AppHop replaces the system app switcher, which is turned back on when AppHop quits
 
+## Install
+
+1. Download `AppHop-<version>.zip` from the [latest release](https://github.com/LucaPon/apphop/releases/latest) and unzip it.
+2. Move **AppHop.app** to your Applications folder.
+3. Open it. The first time, macOS blocks it because the app isn't notarized by Apple (that requires a paid developer account), and shows a message saying it can't verify the app. Click **Done**, then:
+   - open **System Settings → Privacy & Security**, scroll down to the Security section and click **Open Anyway** next to the message about AppHop;
+   - confirm with **Open Anyway** and your password.
+
+   Alternatively, remove the quarantine flag from the Terminal and open the app normally:
+
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/AppHop.app
+   ```
+
+   You only need to do this once.
+4. Grant the **Accessibility** permission when asked (System Settings → Privacy & Security → Accessibility). AppHop needs it to see the shortcut and to switch windows. For window previews, also grant **Screen Recording**; without it, app icons are shown instead.
+
+AppHop runs on macOS 14 or later, on both Apple silicon and Intel Macs. It lives in the menu bar and has no Dock icon.
+
 ## Usage
 
 | Key | Action |
