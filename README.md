@@ -70,18 +70,9 @@ AppHop connects to the internet only to check for updates: once a day it asks Gi
 
 The accessibility API only lists the windows on the current Space, so AppHop also uses undocumented macOS APIs (the same approach as other window switchers) to find windows on other Spaces, to know which Space they're on and to bring them to the front. These APIs may change in future macOS versions.
 
-## Build
+## Build from source
 
-Requires macOS 14 or later and the Xcode command line tools.
-
-```sh
-./build.sh           # builds build/AppHop.app
-./build.sh install   # builds, copies to ~/Applications and opens it
-UNIVERSAL=1 ./build.sh   # arm64 + x86_64
-swift scripts/make-icon.swift   # regenerates the app icon
-```
-
-The app is signed ad hoc with a requirement tied to the bundle identifier, so the permissions survive rebuilds. Set `CODESIGN_IDENTITY` to sign with a certificate instead.
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

@@ -13,7 +13,7 @@
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
-    <string>com.local.AppHop</string>
+    <string>com.roddlab.apphop</string>
     <key>CFBundleName</key>
     <string>AppHop</string>
     <key>CFBundleDisplayName</key>
