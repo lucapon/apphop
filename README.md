@@ -76,4 +76,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-GPL-3.0, see [LICENSE](LICENSE).
+Copyright (C) 2026 LucaPon
+
+AppHop is free software: you can redistribute it and/or modify it under the terms of the [GNU General Public License v3.0](LICENSE) or (at your option) any later version. It is distributed in the hope that it will be useful, but without any warranty.

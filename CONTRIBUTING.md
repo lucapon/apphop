@@ -25,4 +25,4 @@ The app is signed ad hoc with a designated requirement tied to its bundle identi
 - Keep each pull request focused on one change.
 - Build the app and check your change by hand before opening it, ideally with windows on more than one Space.
 - Don't bump the version or edit `CHANGELOG.md`: that's done when a release is published.
-- By contributing, you agree that your code is released under the [GPL v3](LICENSE), like the rest of the project.
+- By contributing, you agree that your code is released under the [GPL v3 or later](LICENSE), like the rest of the project.
