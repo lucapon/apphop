@@ -33,6 +33,8 @@ final class WindowStore {
     private var recent: [CGWindowID] = []
     private var apps: [pid_t: NSRunningApplication] = [:]
     private var observers: [pid_t: AXObserver] = [:]
+    /// When each window was last minimized or restored, so that an older discovery doesn't undo it.
+    private var minimizedChanges: [CGWindowID: Date] = [:]
     private var isStarted = false
     private let queue = DispatchQueue(label: "AppHop.discovery", qos: .userInitiated, attributes: .concurrent)
 
@@ -75,10 +77,12 @@ final class WindowStore {
 
     func setMinimized(_ id: CGWindowID, _ minimized: Bool) {
         windows[id]?.isMinimized = minimized
+        minimizedChanges[id] = Date()
     }
 
     func remove(_ id: CGWindowID) {
         windows[id] = nil
+        minimizedChanges[id] = nil
         recent.removeAll { $0 == id }
     }
 
@@ -94,6 +98,7 @@ final class WindowStore {
         let cgWindows = currentCGWindows()
         for id in windows.keys where cgWindows[id] == nil {
             windows[id] = nil
+            minimizedChanges[id] = nil
         }
         let ownWindows = Self.ownWindows().filter { cgWindows[$0.key] != nil }
         recent.removeAll { windows[$0] == nil && ownWindows[$0] == nil }
@@ -246,6 +251,7 @@ final class WindowStore {
         }
         for (id, window) in windows where window.pid == pid {
             windows[id] = nil
+            minimizedChanges[id] = nil
         }
         recent.removeAll { windows[$0] == nil }
     }
@@ -266,6 +272,7 @@ final class WindowStore {
     }
 
     private func discover(_ pid: pid_t, probeOtherSpaces: Bool) {
+        let started = Date()
         queue.async { [weak self] in
             var elements = AX.windows(of: AXUIElementCreateApplication(pid))
             if probeOtherSpaces {
@@ -273,17 +280,18 @@ final class WindowStore {
             }
             let found = elements.compactMap { Self.makeWindow($0, pid: pid) }
             DispatchQueue.main.async {
-                MainActor.assumeIsolated { self?.merge(found, pid: pid) }
+                MainActor.assumeIsolated { self?.merge(found, pid: pid, readSince: started) }
             }
         }
     }
 
     private func discoverWindow(_ element: AXUIElement, pid: pid_t, focused: Bool) {
+        let started = Date()
         queue.async { [weak self] in
             guard let window = Self.makeWindow(element, pid: pid) else { return }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    self?.merge([window], pid: pid)
+                    self?.merge([window], pid: pid, readSince: started)
                     if focused { self?.noteFocused(window.id) }
                 }
             }
@@ -295,7 +303,7 @@ final class WindowStore {
         return TrackedWindow(id: id, pid: pid, element: element, title: AX.title(of: element), isMinimized: AX.isMinimized(element))
     }
 
-    private func merge(_ found: [TrackedWindow], pid: pid_t) {
+    private func merge(_ found: [TrackedWindow], pid: pid_t, readSince started: Date) {
         guard apps[pid] != nil else { return }
         for window in found {
             if windows[window.id] == nil {
@@ -303,7 +311,9 @@ final class WindowStore {
                 observe(window)
             } else {
                 windows[window.id]?.title = window.title
-                windows[window.id]?.isMinimized = window.isMinimized
+                if (minimizedChanges[window.id] ?? .distantPast) < started {
+                    windows[window.id]?.isMinimized = window.isMinimized
+                }
             }
         }
     }
@@ -359,9 +369,9 @@ final class WindowStore {
         case kAXTitleChangedNotification:
             if let id = trackedID(of: element) { windows[id]?.title = AX.title(of: element) }
         case kAXWindowMiniaturizedNotification:
-            if let id = trackedID(of: element) { windows[id]?.isMinimized = true }
+            if let id = trackedID(of: element) { setMinimized(id, true) }
         case kAXWindowDeminiaturizedNotification:
-            if let id = trackedID(of: element) { windows[id]?.isMinimized = false }
+            if let id = trackedID(of: element) { setMinimized(id, false) }
         default:
             break
         }

@@ -305,8 +305,12 @@ final class SwitcherController {
         let minimized = !item.isMinimized
         WindowActions.setMinimized(item, minimized)
         store.setMinimized(item.windowID, minimized)
-        items[selection].isMinimized = minimized
-        items = WindowStore.minimizedLast(items)
+        if minimized, !Preferences.showMinimized {
+            items.remove(at: selection)
+        } else {
+            items[selection].isMinimized = minimized
+            items = WindowStore.minimizedLast(items)
+        }
         reloadPanel()
     }
 
@@ -314,8 +318,12 @@ final class SwitcherController {
         guard let item = selected, item.ownWindow == nil else { return }
         let hidden = !item.app.isHidden
         if hidden { item.app.hide() } else { item.app.unhide() }
-        for index in items.indices where items[index].pid == item.pid {
-            items[index].isHidden = hidden
+        if hidden, !Preferences.showHidden {
+            items.removeAll { $0.pid == item.pid }
+        } else {
+            for index in items.indices where items[index].pid == item.pid {
+                items[index].isHidden = hidden
+            }
         }
         reloadPanel()
     }
