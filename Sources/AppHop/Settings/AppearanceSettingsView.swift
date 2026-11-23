@@ -28,8 +28,7 @@ struct AppearanceSettingsView: View {
                     HStack {
                         Footnote("Previews need the Screen Recording permission: until then, app icons are shown.")
                         Button("Grant…") {
-                            Permissions.requestScreenRecording()
-                            Permissions.openScreenRecordingSettings()
+                            Permissions.grantScreenRecording()
                         }
                         .controlSize(.small)
                     }

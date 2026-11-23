@@ -76,16 +76,14 @@ struct GeneralSettingsView: View {
                     detail: "Needed to see the shortcut and to list, focus and manage windows.",
                     granted: model.accessibility
                 ) {
-                    Permissions.requestAccessibility()
-                    Permissions.openAccessibilitySettings()
+                    Permissions.grantAccessibility()
                 }
                 PermissionRow(
                     title: "Screen Recording",
                     detail: "Needed only for window previews. Images never leave your Mac.",
                     granted: model.screenRecording
                 ) {
-                    Permissions.requestScreenRecording()
-                    Permissions.openScreenRecordingSettings()
+                    Permissions.grantScreenRecording()
                 }
             } header: {
                 Text("Permissions")

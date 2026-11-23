@@ -19,12 +19,31 @@ enum Permissions {
         }
     }
 
-    static func openAccessibilitySettings() {
-        open("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+    /// macOS asks with its own dialog only the first time: if none shows up, System Settings opens instead.
+    @MainActor
+    static func grantAccessibility() {
+        requestAccessibility()
+        openSettingsUnlessPrompted("Privacy_Accessibility")
     }
 
-    static func openScreenRecordingSettings() {
-        open("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
+    @MainActor
+    static func grantScreenRecording() {
+        requestScreenRecording()
+        openSettingsUnlessPrompted("Privacy_ScreenCapture")
+    }
+
+    @MainActor
+    private static func openSettingsUnlessPrompted(_ pane: String) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            guard !isSystemPromptShown else { return }
+            open("x-apple.systempreferences:com.apple.preference.security?\(pane)")
+        }
+    }
+
+    /// The permission dialogs belong to universalAccessAuthWarn, which doesn't take the focus away from AppHop.
+    private static var isSystemPromptShown: Bool {
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        return windows.contains { $0[kCGWindowOwnerName as String] as? String == "universalAccessAuthWarn" }
     }
 
     private static func open(_ string: String) {
