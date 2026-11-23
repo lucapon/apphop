@@ -266,13 +266,13 @@ private final class ItemCell: NSView {
         self.windowID = item.windowID
         self.metrics = metrics
         self.icon = item.app.icon
-        var buttons: [(action: SwitcherCellAction, view: CellButton)] = [
+        var buttons: [(action: SwitcherCellAction, view: CellButton)] = item.isSystemAgent ? [] : [
             (.close, CellButton(.close, symbol: "xmark", tooltip: "Close")),
             (.minimize, item.isMinimized
                 ? CellButton(.minimize, symbol: "plus", tooltip: "Restore")
                 : CellButton(.minimize, symbol: "minus", tooltip: "Minimize")),
         ]
-        if item.ownWindow == nil {
+        if item.ownWindow == nil, !item.isSystemAgent {
             buttons.insert((.quit, CellButton(.quit, symbol: "power", tooltip: "Quit \(item.appName)")), at: 0)
         }
         self.buttons = buttons

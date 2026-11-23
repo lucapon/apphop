@@ -293,7 +293,7 @@ final class SwitcherController {
     }
 
     private func closeWindow() {
-        guard let item = selected else { return }
+        guard let item = selected, !item.isSystemAgent else { return }
         WindowActions.close(item)
         store.remove(item.windowID)
         items.remove(at: selection)
@@ -301,7 +301,7 @@ final class SwitcherController {
     }
 
     private func toggleMinimized() {
-        guard let item = selected else { return }
+        guard let item = selected, !item.isSystemAgent else { return }
         let minimized = !item.isMinimized
         WindowActions.setMinimized(item, minimized)
         store.setMinimized(item.windowID, minimized)
@@ -315,7 +315,7 @@ final class SwitcherController {
     }
 
     private func toggleHidden() {
-        guard let item = selected, item.ownWindow == nil else { return }
+        guard let item = selected, item.ownWindow == nil, !item.isSystemAgent else { return }
         let hidden = !item.app.isHidden
         if hidden { item.app.hide() } else { item.app.unhide() }
         if hidden, !Preferences.showHidden {
@@ -329,7 +329,7 @@ final class SwitcherController {
     }
 
     private func quitApp() {
-        guard let item = selected, item.ownWindow == nil else { return }
+        guard let item = selected, item.ownWindow == nil, !item.isSystemAgent else { return }
         item.app.terminate()
         items.removeAll { $0.pid == item.pid }
         reloadPanel()

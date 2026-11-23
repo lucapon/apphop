@@ -20,9 +20,12 @@ struct SwitcherItem {
     var isHidden: Bool
     /// Mission Control position of the window's Space, when it isn't the current one.
     var spaceNumber: Int?
+    /// A background agent of macOS, like the one showing the permission dialogs: its windows can't be closed,
+    /// minimized or quit from here, and it has no name of its own, so the window title stands in.
+    var isSystemAgent = false
 
     var pid: pid_t { app.processIdentifier }
-    var appName: String { app.localizedName ?? "" }
+    var appName: String { isSystemAgent ? title : app.localizedName ?? "" }
 }
 
 /// Keeps track of the windows of the running apps and of the order in which they were used.
@@ -33,6 +36,7 @@ final class WindowStore {
     private var recent: [CGWindowID] = []
     private var apps: [pid_t: NSRunningApplication] = [:]
     private var observers: [pid_t: AXObserver] = [:]
+    private var systemAgents: [pid_t: Bool] = [:]
     /// When each window was last minimized or restored, so that an older discovery doesn't undo it.
     private var minimizedChanges: [CGWindowID: Date] = [:]
     private var isStarted = false
@@ -168,10 +172,22 @@ final class WindowStore {
             result.append(SwitcherItem(
                 windowID: id, element: window.element, app: app,
                 title: window.title.isEmpty ? (app.localizedName ?? "") : window.title,
-                isMinimized: window.isMinimized, isHidden: isHidden, spaceNumber: spaceNumber
+                isMinimized: window.isMinimized, isHidden: isHidden, spaceNumber: spaceNumber,
+                isSystemAgent: isSystemAgent(app)
             ))
         }
         return Self.minimizedLast(result)
+    }
+
+    private func isSystemAgent(_ app: NSRunningApplication) -> Bool {
+        if let cached = systemAgents[app.processIdentifier] { return cached }
+        let bundle = app.bundleURL.flatMap(Bundle.init(url:))
+        let result = app.activationPolicy == .accessory
+            && app.bundleURL?.path.hasPrefix("/System/") == true
+            && bundle?.object(forInfoDictionaryKey: "CFBundleIconFile") == nil
+            && bundle?.object(forInfoDictionaryKey: "CFBundleIconName") == nil
+        systemAgents[app.processIdentifier] = result
+        return result
     }
 
     static func minimizedLast(_ items: [SwitcherItem]) -> [SwitcherItem] {
@@ -225,9 +241,10 @@ final class WindowStore {
 
     // MARK: - Tracking
 
+    /// Menu bar apps and system agents (like the permission dialogs) are tracked too, for their titled windows.
     private func track(_ app: NSRunningApplication) {
         let pid = app.processIdentifier
-        guard pid != getpid(), app.activationPolicy == .regular, !app.isTerminated else { return }
+        guard pid != getpid(), app.activationPolicy != .prohibited, !app.isTerminated else { return }
         apps[pid] = app
         if observers[pid] == nil {
             createObserver(for: pid)
@@ -246,6 +263,7 @@ final class WindowStore {
 
     private func untrack(_ pid: pid_t) {
         apps[pid] = nil
+        systemAgents[pid] = nil
         if let observer = observers.removeValue(forKey: pid) {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
         }
