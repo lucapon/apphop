@@ -4,6 +4,7 @@ import ScreenCaptureKit
 @MainActor
 final class Thumbnailer {
     private var cache: [CGWindowID: NSImage] = [:]
+    private var capturedAt: [CGWindowID: Date] = [:]
     private var generation = 0
 
     func image(for id: CGWindowID) -> NSImage? {
@@ -12,12 +13,28 @@ final class Thumbnailer {
 
     /// Captures the windows in the background and reports each image as soon as it's ready.
     /// Windows that can't be captured (minimized, for example) keep their last image.
-    func capture(_ ids: [CGWindowID], width: CGFloat, onImage: @escaping (CGWindowID, NSImage) -> Void) {
+    func capture(_ ids: [CGWindowID], skipping skipped: Set<CGWindowID> = [], width: CGFloat, onImage: @escaping (CGWindowID, NSImage) -> Void) {
         let wanted = Set(ids)
         cache = cache.filter { wanted.contains($0.key) }
-        guard Permissions.screenRecording, !ids.isEmpty else { return }
-
+        capturedAt = capturedAt.filter { wanted.contains($0.key) }
         generation += 1
+        start(ids.filter { !skipped.contains($0) }, width: width, onImage: onImage)
+    }
+
+    /// Captures some windows again, keeping the other images.
+    func recapture(_ ids: [CGWindowID], width: CGFloat, onImage: @escaping (CGWindowID, NSImage) -> Void) {
+        start(ids, width: width, onImage: onImage)
+    }
+
+    /// An image taken while the window was being minimized is distorted by the animation.
+    func discardRecent(_ id: CGWindowID) {
+        guard let date = capturedAt[id], Date().timeIntervalSince(date) < 1 else { return }
+        cache[id] = nil
+        capturedAt[id] = nil
+    }
+
+    private func start(_ ids: [CGWindowID], width: CGFloat, onImage: @escaping (CGWindowID, NSImage) -> Void) {
+        guard Permissions.screenRecording, !ids.isEmpty else { return }
         let current = generation
         let pixelWidth = width * (NSScreen.screens.map(\.backingScaleFactor).max() ?? 2)
         Task {
@@ -32,6 +49,7 @@ final class Thumbnailer {
                     guard let image else { continue }
                     let thumbnail = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
                     self.cache[id] = thumbnail
+                    self.capturedAt[id] = Date()
                     if self.generation == current {
                         onImage(id, thumbnail)
                     }

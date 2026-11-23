@@ -37,6 +37,8 @@ final class WindowStore {
     private var apps: [pid_t: NSRunningApplication] = [:]
     private var observers: [pid_t: AXObserver] = [:]
     private var systemAgents: [pid_t: Bool] = [:]
+    /// Called when windows are minimized, restored, opened or closed, so that an open switcher can follow.
+    var onChange: (() -> Void)?
     /// When each window was last minimized or restored, so that an older discovery doesn't undo it.
     private var minimizedChanges: [CGWindowID: Date] = [:]
     private var isStarted = false
@@ -82,6 +84,21 @@ final class WindowStore {
     func setMinimized(_ id: CGWindowID, _ minimized: Bool) {
         windows[id]?.isMinimized = minimized
         minimizedChanges[id] = Date()
+    }
+
+    func bounds(of ids: [CGWindowID]) -> [CGWindowID: CGRect] {
+        guard !ids.isEmpty else { return [:] }
+        var pointers = ids.map { UnsafeRawPointer(bitPattern: UInt($0)) }
+        guard let array = CFArrayCreate(nil, &pointers, pointers.count, nil) else { return [:] }
+        let list = CGWindowListCreateDescriptionFromArray(array) as? [[String: Any]] ?? []
+        var result: [CGWindowID: CGRect] = [:]
+        for info in list {
+            guard let id = (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value,
+                  let dictionary = info[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: dictionary) else { continue }
+            result[id] = bounds
+        }
+        return result
     }
 
     func remove(_ id: CGWindowID) {
@@ -323,10 +340,12 @@ final class WindowStore {
 
     private func merge(_ found: [TrackedWindow], pid: pid_t, readSince started: Date) {
         guard apps[pid] != nil else { return }
+        var added = false
         for window in found {
             if windows[window.id] == nil {
                 windows[window.id] = window
                 observe(window)
+                added = true
             } else {
                 windows[window.id]?.title = window.title
                 if (minimizedChanges[window.id] ?? .distantPast) < started {
@@ -334,6 +353,7 @@ final class WindowStore {
                 }
             }
         }
+        if added { onChange?() }
     }
 
     // MARK: - Accessibility notifications
@@ -383,13 +403,22 @@ final class WindowStore {
         case kAXWindowCreatedNotification:
             discoverWindow(element, pid: pid, focused: false)
         case kAXUIElementDestroyedNotification:
-            if let id = trackedID(of: element) { remove(id) }
+            if let id = trackedID(of: element) {
+                remove(id)
+                onChange?()
+            }
         case kAXTitleChangedNotification:
             if let id = trackedID(of: element) { windows[id]?.title = AX.title(of: element) }
         case kAXWindowMiniaturizedNotification:
-            if let id = trackedID(of: element) { setMinimized(id, true) }
+            if let id = trackedID(of: element) {
+                setMinimized(id, true)
+                onChange?()
+            }
         case kAXWindowDeminiaturizedNotification:
-            if let id = trackedID(of: element) { setMinimized(id, false) }
+            if let id = trackedID(of: element) {
+                setMinimized(id, false)
+                onChange?()
+            }
         default:
             break
         }

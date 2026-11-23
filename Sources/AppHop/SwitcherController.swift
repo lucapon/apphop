@@ -24,6 +24,12 @@ final class SwitcherController {
 
     /// Short delay before showing the panel, so that a quick press and release just switches to the previous window.
     private static let presentationDelay: TimeInterval = 0.12
+    private static let animationCheckDelay: TimeInterval = 0.04
+    /// The minimize animation lasts about half a second: the list is checked again once it's over.
+    private static let refreshDelay: TimeInterval = 0.7
+    /// Windows that were being minimized when the switcher opened, until macOS reports them as minimized.
+    private var minimizingIDs = Set<CGWindowID>()
+    private var pendingRefresh: DispatchWorkItem?
 
     init(store: WindowStore) {
         self.store = store
@@ -32,6 +38,7 @@ final class SwitcherController {
             self?.select(index)
             self?.confirm()
         }
+        store.onChange = { [weak self] in self?.scheduleRefresh(after: 0.05) }
         panel.onAction = { [weak self] index, action in
             guard let self, self.isActive, self.items.indices.contains(index) else { return }
             self.select(index)
@@ -183,20 +190,97 @@ final class SwitcherController {
         size = Preferences.size
         showNumbers = Preferences.showNumbers
 
-        let frontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier
-        let first = items.count > 1 && items[0].pid == frontmost ? 1 : 0
-        selection = backwards ? items.count - 1 : first
+        selectFirst(backwards: backwards)
 
-        if style == .thumbnails {
-            thumbnailer.capture(Array(items.prefix(60).map(\.windowID)), width: size.thumbnailWidth) { [weak self] id, image in
-                self?.panel.setThumbnail(image, for: id)
-            }
+        minimizingIDs = []
+        let bounds = store.bounds(of: items.map(\.windowID))
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.animationCheckDelay) { [weak self] in
+            self?.dropMinimizingWindows(boundsAtOpen: bounds, backwards: backwards)
         }
+        scheduleRefresh(after: Self.refreshDelay)
 
         let presentation = DispatchWorkItem { [weak self] in self?.present() }
         pendingPresentation = presentation
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.presentationDelay, execute: presentation)
         return true
+    }
+
+    private func selectFirst(backwards: Bool) {
+        let frontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let first = items.count > 1 && items[0].pid == frontmost ? 1 : 0
+        selection = backwards ? items.count - 1 : first
+    }
+
+    /// While the minimize animation runs, macOS still reports the window as not minimized, but its bounds change
+    /// from one frame to the next. Those windows are treated as minimized, and not captured halfway through.
+    private func dropMinimizingWindows(boundsAtOpen: [CGWindowID: CGRect], backwards: Bool) {
+        guard isActive else { return }
+        let bounds = store.bounds(of: items.map(\.windowID))
+        let minimizing = Set(items.filter { !$0.isMinimized && bounds[$0.windowID]?.size != boundsAtOpen[$0.windowID]?.size }.map(\.windowID))
+        minimizingIDs = minimizing
+        if !minimizing.isEmpty {
+            items = treatingMinimizing(items)
+            guard !items.isEmpty else {
+                cancel()
+                return
+            }
+            selectFirst(backwards: backwards)
+        }
+        if style == .thumbnails {
+            thumbnailer.capture(Array(items.prefix(60).map(\.windowID)), skipping: minimizing, width: size.thumbnailWidth) { [weak self] id, image in
+                self?.panel.setThumbnail(image, for: id)
+            }
+        }
+    }
+
+    private func treatingMinimizing(_ list: [SwitcherItem]) -> [SwitcherItem] {
+        guard !minimizingIDs.isEmpty else { return list }
+        if !Preferences.showMinimized {
+            return list.filter { !minimizingIDs.contains($0.windowID) }
+        }
+        var result = list
+        for index in result.indices where minimizingIDs.contains(result[index].windowID) {
+            result[index].isMinimized = true
+        }
+        return WindowStore.minimizedLast(result)
+    }
+
+    private func scheduleRefresh(after delay: TimeInterval) {
+        guard isActive else { return }
+        pendingRefresh?.cancel()
+        let refresh = DispatchWorkItem { [weak self] in self?.refreshItems() }
+        pendingRefresh = refresh
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: refresh)
+    }
+
+    /// Follows windows minimized, restored, opened or closed while the switcher is open.
+    private func refreshItems() {
+        guard isActive else { return }
+        let fresh = store.items()
+        minimizingIDs.subtract(fresh.filter(\.isMinimized).map(\.windowID))
+        let updated = treatingMinimizing(fresh)
+        let signature = { (list: [SwitcherItem]) in list.map { "\($0.windowID):\($0.isMinimized):\($0.isHidden):\($0.title)" } }
+        guard signature(updated) != signature(items) else { return }
+
+        let before = Dictionary(items.map { ($0.windowID, $0.isMinimized) }, uniquingKeysWith: { first, _ in first })
+        let selectedID = selected?.windowID
+        items = updated
+        guard !items.isEmpty else {
+            cancel()
+            return
+        }
+        selection = items.firstIndex { $0.windowID == selectedID } ?? min(selection, items.count - 1)
+
+        for item in items where item.isMinimized && before[item.windowID] == false {
+            thumbnailer.discardRecent(item.windowID)
+        }
+        if style == .thumbnails {
+            let shown = items.filter { !$0.isMinimized && before[$0.windowID] != false }.map(\.windowID)
+            thumbnailer.recapture(shown, width: size.thumbnailWidth) { [weak self] id, image in
+                self?.panel.setThumbnail(image, for: id)
+            }
+        }
+        if panel.isVisible { present() }
     }
 
     private func present() {
@@ -250,6 +334,9 @@ final class SwitcherController {
         activeShortcut = nil
         pendingPresentation?.cancel()
         pendingPresentation = nil
+        pendingRefresh?.cancel()
+        pendingRefresh = nil
+        minimizingIDs = []
         panel.hide()
         items = []
     }
