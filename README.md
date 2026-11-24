@@ -1,6 +1,6 @@
 # AppHop
 
-A keyboard-driven window switcher for the macOS menu bar. Hold **⌥** and press **⇥** to see every open window, with a live preview, then release **⌥** to jump straight to the one you picked, even on another desktop.
+A free, open-source window switcher for macOS. Hold **⌥** and press **⇥** to see every open window with a live preview, across all your Spaces, then release **⌥** to jump straight to the one you picked.
 
 ## Features
 
