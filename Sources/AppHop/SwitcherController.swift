@@ -58,9 +58,23 @@ final class SwitcherController {
         updateSymbolicHotKeys()
     }
 
+    /// The event tap doesn't see the shortcuts while an app uses secure keyboard entry: the system ⌘⇥ works meanwhile.
+    var isSecureInputEnabled = false {
+        didSet {
+            guard isSecureInputEnabled != oldValue else { return }
+            updateSymbolicHotKeys()
+        }
+    }
+
     /// The system app switcher handles ⌘⇥ before the event tap sees it, so it's turned off while it's the shortcut.
     private func updateSymbolicHotKeys() {
-        let disabled = recorder != nil ? PrivateAPI.SymbolicHotKey.allCases : shortcuts.flatMap(\.conflictingSymbolicHotKeys)
+        let disabled: [PrivateAPI.SymbolicHotKey] = if recorder != nil {
+            PrivateAPI.SymbolicHotKey.allCases
+        } else if isSecureInputEnabled {
+            []
+        } else {
+            shortcuts.flatMap(\.conflictingSymbolicHotKeys)
+        }
         let previouslyDisabled = Set(Preferences.disabledSymbolicHotKeys)
         for hotKey in PrivateAPI.SymbolicHotKey.allCases {
             if disabled.contains(hotKey) {

@@ -64,6 +64,8 @@ Open them from the menu bar icon → **Settings…** (⌘,), or by launching the
 - **Accessibility**: required, to see the shortcut and to list, focus and manage windows.
 - **Screen Recording**: only for window previews. Without it, app icons are shown instead. Previews are kept in memory and never leave your Mac.
 
+While an app uses secure keyboard entry, usually for a password field, macOS doesn't pass the shortcuts to AppHop. The menu bar icon dims and its menu shows which app is doing it; in the meantime ⌘⇥ opens the macOS app switcher. Some apps forget to turn it off: leaving the field or quitting the app fixes it.
+
 AppHop connects to the internet only to check for updates: once a day it asks GitHub for the latest release, and nothing else is sent. You can turn this off in Settings → Updates. New versions are downloaded by hand from the release page.
 
 ## How it works

@@ -13,4 +13,5 @@ First release.
 - Number keys 1 to 9 go straight to the window with that number.
 - Quit, close and minimize buttons on the selected preview, and keys to close, minimize, hide or quit.
 - AppHop's own Settings window appears in the switcher.
+- When an app turns on secure keyboard entry, for example for a password field, macOS hides the shortcuts from AppHop: the menu bar shows which app is doing it, and the macOS ⌘⇥ works in the meantime.
 - Checks GitHub once a day for a new version, and shows a download link in the menu and in Settings.

@@ -11,6 +11,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var signalSources: [DispatchSourceSignal] = []
     private let updates = UpdateChecker.shared
     private var updateItem: NSMenuItem?
+    private var secureInputItem: NSMenuItem?
+    private let secureInput = SecureInputMonitor()
+    private var secureInputOwner: NSRunningApplication?
     private var updateObserver: AnyCancellable?
     private lazy var settings = SettingsWindowController { [unowned self] in
         SettingsModel(switcher: self.switcher)
@@ -55,6 +58,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func startSwitching() {
         store.start()
+        secureInput.onChange = { [weak self] isEnabled, owner in self?.secureInputChanged(isEnabled, owner: owner) }
+        secureInput.start()
         if !tap.start() {
             let alert = NSAlert()
             alert.messageText = "AppHop can't read the keyboard shortcut"
@@ -111,6 +116,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.button?.image?.accessibilityDescription = "AppHop"
 
         let menu = NSMenu()
+        let secureInputItem = NSMenuItem(title: "", action: #selector(showSecureInputOwner), keyEquivalent: "")
+        secureInputItem.target = self
+        secureInputItem.isHidden = true
+        menu.addItem(secureInputItem)
+        self.secureInputItem = secureInputItem
         let updateItem = NSMenuItem(title: "", action: #selector(downloadUpdate), keyEquivalent: "")
         updateItem.target = self
         updateItem.isHidden = true
@@ -139,6 +149,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 item.isHidden = true
             }
         }
+    }
+
+    private func secureInputChanged(_ isEnabled: Bool, owner: NSRunningApplication?) {
+        switcher.isSecureInputEnabled = isEnabled
+        secureInputOwner = owner
+        statusItem?.button?.appearsDisabled = isEnabled
+        guard let item = secureInputItem else { return }
+        item.isHidden = !isEnabled
+        let name = owner?.localizedName ?? "Another app"
+        item.title = "Shortcuts paused by \(name)"
+        let explanation = "\(name) is using secure keyboard entry, usually for a password field. Leave the field or quit \(name) to resume."
+        if #available(macOS 14.4, *) {
+            item.subtitle = explanation
+        } else {
+            item.toolTip = explanation
+        }
+        statusItem?.button?.toolTip = isEnabled ? item.title : nil
+    }
+
+    @objc private func showSecureInputOwner() {
+        secureInputOwner?.activate()
     }
 
     @objc private func downloadUpdate() {
