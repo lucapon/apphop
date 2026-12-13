@@ -45,9 +45,9 @@ jobs:
         run: UNIVERSAL=1 ./build.sh
 
       - name: Package
-        run: ditto -c -k --keepParent build/AppHop.app "AppHop-$VERSION.zip"
+        run: scripts/make-dmg.sh build/AppHop.app "AppHop-$VERSION.dmg"
 
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" "AppHop-$VERSION.zip" --title "AppHop $VERSION" --notes-file notes.md
+        run: gh release create "$GITHUB_REF_NAME" "AppHop-$VERSION.dmg" --title "AppHop $VERSION" --notes-file notes.md

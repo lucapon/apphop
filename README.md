@@ -2,21 +2,10 @@
 
 A free, open-source window switcher for macOS. Hold **⌥** and press **⇥** to see every open window with a live preview, across all your Spaces, then release **⌥** to jump straight to the one you picked.
 
-## Features
-
-- **Window previews or app icons**, in three sizes
-- **Windows from all Spaces**, marked with the number of their desktop, or from the current Space only
-- **Minimized windows and hidden apps** can be shown or left out. Minimized windows come after the others
-- **One window per app** or all of them
-- **Excluded apps** that never appear in the switcher
-- **App shortcuts**: a shortcut for each app brings its last used window to the front, and pressing it again goes through its other windows. Apps that aren't open are left closed
-- **Update check**: AppHop tells you when a new version is out, in the menu bar menu and in Settings
-- **Customizable shortcuts**: hold ⌥, ⌘ or ⌃ and press any key, and add as many shortcuts as you like. With ⌘⇥ AppHop replaces the system app switcher, which is turned back on when AppHop quits
-
 ## Install
 
-1. Download `AppHop-<version>.zip` from the [latest release](https://github.com/LucaPon/apphop/releases/latest) and unzip it.
-2. Move **AppHop.app** to your Applications folder.
+1. Download `AppHop-<version>.dmg` from the [latest release](https://github.com/LucaPon/apphop/releases/latest) and open it.
+2. Drag **AppHop** into the Applications folder.
 3. Open it. The first time, macOS blocks it because the app isn't notarized by Apple (that requires a paid developer account), and shows a message saying it can't verify the app. Click **Done**, then:
    - open **System Settings → Privacy & Security**, scroll down to the Security section and click **Open Anyway** next to the message about AppHop;
    - confirm with **Open Anyway** and your password.
@@ -31,6 +20,17 @@ A free, open-source window switcher for macOS. Hold **⌥** and press **⇥** to
 4. Grant the **Accessibility** permission when asked (System Settings → Privacy & Security → Accessibility). AppHop needs it to see the shortcut and to switch windows. For window previews, also grant **Screen Recording**; without it, app icons are shown instead.
 
 AppHop runs on macOS 14 or later, on both Apple silicon and Intel Macs. It lives in the menu bar and has no Dock icon.
+
+## Features
+
+- **Window previews or app icons**, in three sizes
+- **Windows from all Spaces**, marked with the number of their desktop, or from the current Space only
+- **Minimized windows and hidden apps** can be shown or left out. Minimized windows come after the others
+- **One window per app** or all of them
+- **Excluded apps** that never appear in the switcher
+- **App shortcuts**: a shortcut for each app brings its last used window to the front, and pressing it again goes through its other windows. Apps that aren't open are left closed
+- **Update check**: AppHop tells you when a new version is out, in the menu bar menu and in Settings
+- **Customizable shortcuts**: hold ⌥, ⌘ or ⌃ and press any key, and add as many shortcuts as you like. With ⌘⇥ AppHop replaces the system app switcher, which is turned back on when AppHop quits
 
 ## Usage
 
