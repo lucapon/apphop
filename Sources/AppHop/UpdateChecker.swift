@@ -1,93 +1,84 @@
 import AppKit
+import Sparkle
 
-private struct GitHubRelease: Decodable {
-    let tagName: String
-    let htmlURL: URL
-
-    enum CodingKeys: String, CodingKey {
-        case tagName = "tag_name"
-        case htmlURL = "html_url"
-    }
-}
-
-/// Asks GitHub for the latest release. Updates are downloaded by hand from the release page.
+/// Checks GitHub for new versions with Sparkle, which downloads, verifies and installs them when the user asks to.
 @MainActor
-final class UpdateChecker: ObservableObject {
+final class UpdateChecker: NSObject, ObservableObject, SPUUpdaterDelegate, @preconcurrency SPUStandardUserDriverDelegate {
     static let shared = UpdateChecker()
 
-    struct Release: Equatable {
-        let version: String
-        let url: URL
-    }
-
-    enum State: Equatable {
-        case idle
-        case checking
-        case upToDate
-        case available(Release)
-        case failed
-    }
-
-    @Published private(set) var state: State = .idle
+    @Published private(set) var availableVersion: String?
+    @Published private(set) var isChecking = false
+    @Published private(set) var lastCheckFailed = false
     @Published private(set) var lastCheck: Date?
 
     static let currentVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
-    private static let latestReleaseURL = URL(string: "https://api.github.com/repos/LucaPon/apphop/releases/latest")!
-    private static let interval: TimeInterval = 24 * 60 * 60
 
-    private let session = URLSession(configuration: .ephemeral)
-    private var timer: Timer?
+    /// Before Sparkle, the setting was stored under this key.
+    private static let legacyCheckKey = "checkForUpdates"
 
-    var availableRelease: Release? {
-        if case .available(let release) = state { release } else { nil }
+    private var controller: SPUStandardUpdaterController!
+
+    private override init() {
+        super.init()
+        controller = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: self, userDriverDelegate: self)
+    }
+
+    private var updater: SPUUpdater { controller.updater }
+
+    var automaticallyChecks: Bool {
+        get { updater.automaticallyChecksForUpdates }
+        set {
+            objectWillChange.send()
+            updater.automaticallyChecksForUpdates = newValue
+        }
     }
 
     func start() {
-        checkIfDue()
-        timer = Timer.scheduledTimer(withTimeInterval: 60 * 60, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.checkIfDue() }
+        controller.startUpdater()
+        if let enabled = UserDefaults.standard.object(forKey: Self.legacyCheckKey) as? Bool {
+            updater.automaticallyChecksForUpdates = enabled
+            UserDefaults.standard.removeObject(forKey: Self.legacyCheckKey)
         }
+        lastCheck = updater.lastUpdateCheckDate
     }
 
-    func checkIfDue() {
-        guard Preferences.checkForUpdates, state != .checking else { return }
-        if let lastCheck, Date().timeIntervalSince(lastCheck) < Self.interval { return }
-        Task { await check() }
+    /// Opens Sparkle's window, which offers to install the new version or says the app is up to date.
+    func showUpdate() {
+        NSApp.activate(ignoringOtherApps: true)
+        controller.checkForUpdates(nil)
     }
 
-    @discardableResult
-    func check() async -> State {
-        guard state != .checking else { return state }
-        state = .checking
-        state = await fetchState()
-        lastCheck = Date()
-        return state
+    /// Checks without showing any window: the result is published for the menu and the settings.
+    func checkInBackground() {
+        guard !updater.sessionInProgress else { return }
+        isChecking = true
+        updater.checkForUpdateInformation()
     }
 
-    func download() {
-        NSWorkspace.shared.open(availableRelease?.url ?? URL(string: "https://github.com/LucaPon/apphop/releases/latest")!)
+    func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
+        availableVersion = item.displayVersionString
     }
 
-    private func fetchState() async -> State {
-        var request = URLRequest(url: Self.latestReleaseURL, timeoutInterval: 15)
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        guard let (data, response) = try? await session.data(for: request),
-              let status = (response as? HTTPURLResponse)?.statusCode else { return .failed }
-        if status == 404 { return .upToDate }
-        guard status == 200, let release = try? JSONDecoder().decode(GitHubRelease.self, from: data) else { return .failed }
-        let version = release.tagName.hasPrefix("v") ? String(release.tagName.dropFirst()) : release.tagName
-        guard Self.isNewer(version, than: Self.currentVersion) else { return .upToDate }
-        return .available(Release(version: version, url: release.htmlURL))
+    func updaterDidNotFindUpdate(_ updater: SPUUpdater) {
+        availableVersion = nil
     }
 
-    static func isNewer(_ version: String, than current: String) -> Bool {
-        let lhs = version.split(separator: ".").map { Int($0) ?? 0 }
-        let rhs = current.split(separator: ".").map { Int($0) ?? 0 }
-        for index in 0..<max(lhs.count, rhs.count) {
-            let a = index < lhs.count ? lhs[index] : 0
-            let b = index < rhs.count ? rhs[index] : 0
-            if a != b { return a > b }
-        }
-        return false
+    func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
+        isChecking = false
+        lastCheck = updater.lastUpdateCheckDate
+        let code = (error as NSError?)?.code
+        lastCheckFailed = error != nil && ![
+            Int(SUError.noUpdateError.rawValue),
+            Int(SUError.installationCanceledError.rawValue),
+            Int(SUError.installationAuthorizeLaterError.rawValue),
+        ].contains(code)
+    }
+
+    /// A menu bar app shouldn't pop up a window on its own: scheduled checks only show the update in the menu
+    /// and in the settings.
+    var supportsGentleScheduledUpdateReminders: Bool { true }
+
+    func standardUserDriverShouldHandleShowingScheduledUpdate(_ update: SUAppcastItem, andInImmediateFocus immediateFocus: Bool) -> Bool {
+        false
     }
 }

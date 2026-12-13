@@ -22,11 +22,15 @@
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
     <string>1.0.0</string>
-    <key>CFBundleVersion</key>
-    <string>1</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>
+    <true/>
+    <key>SUFeedURL</key>
+    <string>https://github.com/LucaPon/apphop/releases/latest/download/appcast.xml</string>
+    <key>SUPublicEDKey</key>
+    <string>5CgPC31qvd9AmNwmN66GC8ucPEMFmrrDk+s0eR9NPHk=</string>
+    <key>SUEnableAutomaticChecks</key>
     <true/>
 </dict>
 </plist>

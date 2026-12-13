@@ -121,7 +121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         secureInputItem.isHidden = true
         menu.addItem(secureInputItem)
         self.secureInputItem = secureInputItem
-        let updateItem = NSMenuItem(title: "", action: #selector(downloadUpdate), keyEquivalent: "")
+        let updateItem = NSMenuItem(title: "", action: #selector(checkForUpdates), keyEquivalent: "")
         updateItem.target = self
         updateItem.isHidden = true
         menu.addItem(updateItem)
@@ -140,14 +140,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func observeUpdates() {
-        updateObserver = updates.$state.sink { [weak self] state in
+        updateObserver = updates.$availableVersion.sink { [weak self] version in
             guard let self, let item = self.updateItem else { return }
-            if case .available(let release) = state {
-                item.title = "Download AppHop \(release.version)…"
-                item.isHidden = false
-            } else {
-                item.isHidden = true
-            }
+            item.title = "Update to AppHop \(version ?? "")…"
+            item.isHidden = version == nil
         }
     }
 
@@ -172,32 +168,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         secureInputOwner?.activate()
     }
 
-    @objc private func downloadUpdate() {
-        updates.download()
-    }
-
     @objc private func checkForUpdates() {
-        Task {
-            let state = await updates.check()
-            let alert = NSAlert()
-            switch state {
-            case .available(let release):
-                alert.messageText = "AppHop \(release.version) is available"
-                alert.informativeText = "You have version \(UpdateChecker.currentVersion). Download the new version from GitHub and replace the app in your Applications folder."
-                alert.addButton(withTitle: "Download")
-                alert.addButton(withTitle: "Later")
-            case .upToDate:
-                alert.messageText = "AppHop is up to date"
-                alert.informativeText = "Version \(UpdateChecker.currentVersion) is the latest version."
-            default:
-                alert.messageText = "Couldn't check for updates"
-                alert.informativeText = "Check your internet connection and try again."
-            }
-            NSApp.activate(ignoringOtherApps: true)
-            if alert.runModal() == .alertFirstButtonReturn, case .available = state {
-                updates.download()
-            }
-        }
+        updates.showUpdate()
     }
 
     @objc private func showSettings() {

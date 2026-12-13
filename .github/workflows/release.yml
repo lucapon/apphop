@@ -1,6 +1,7 @@
 # Publishes a release when a version tag is pushed. Before tagging, update
 # CFBundleShortVersionString in Resources/Info.plist and add a "## <version>"
 # section to CHANGELOG.md, then: git tag v1.1.0 && git push origin v1.1.0
+# The SPARKLE_PRIVATE_KEY secret signs the update: its public key is SUPublicEDKey in Resources/Info.plist.
 
 name: Release
 
@@ -47,7 +48,12 @@ jobs:
       - name: Package
         run: scripts/make-dmg.sh build/AppHop.app "AppHop-$VERSION.dmg"
 
+      - name: Appcast
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: scripts/make-appcast.sh "$VERSION" "AppHop-$VERSION.dmg" notes.md > appcast.xml
+
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" "AppHop-$VERSION.dmg" --title "AppHop $VERSION" --notes-file notes.md
+        run: gh release create "$GITHUB_REF_NAME" "AppHop-$VERSION.dmg" appcast.xml --title "AppHop $VERSION" --notes-file notes.md

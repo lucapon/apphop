@@ -169,7 +169,6 @@ enum Preferences {
         static let excludedApps = "excludedApps"
         static let disabledSymbolicHotKeys = "disabledSymbolicHotKeys"
         static let askedScreenRecording = "askedScreenRecording"
-        static let checkForUpdates = "checkForUpdates"
     }
 
     static func registerDefaults() {
@@ -181,7 +180,6 @@ enum Preferences {
             Key.showHidden: true,
             Key.onePerApp: false,
             Key.showNumbers: true,
-            Key.checkForUpdates: true,
         ])
     }
 
@@ -254,10 +252,6 @@ enum Preferences {
 
     static var showNumbers: Bool {
         UserDefaults.standard.bool(forKey: Key.showNumbers)
-    }
-
-    static var checkForUpdates: Bool {
-        UserDefaults.standard.bool(forKey: Key.checkForUpdates)
     }
 
     static var onePerApp: Bool {

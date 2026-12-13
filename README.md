@@ -31,7 +31,7 @@ AppHop runs on macOS 14 or later, on both Apple silicon and Intel Macs. It lives
 - **One window per app** or all of them
 - **Excluded apps** that never appear in the switcher
 - **App shortcuts**: a shortcut for each app brings its last used window to the front, and pressing it again goes through its other windows. Apps that aren't open are left closed
-- **Update check**: AppHop tells you when a new version is out, in the menu bar menu and in Settings
+- **Updates**: AppHop tells you when a new version is out, in the menu bar menu and in Settings, and installs it for you
 - **Customizable shortcuts**: hold ⌥, ⌘ or ⌃ and press any key, and add as many shortcuts as you like. With ⌘⇥ AppHop replaces the system app switcher, which is turned back on when AppHop quits
 
 ## Usage
@@ -59,7 +59,7 @@ Open them from the menu bar icon → **Settings…** (⌘,), or by launching the
 - **App Shortcuts**: a shortcut for each app
 - **Appearance**: window previews or app icons, size
 - **Windows**: all Spaces or current Space, minimized windows, hidden apps, one window per app, excluded apps
-- **Updates**: check for a new version now or once a day
+- **Updates**: check for a new version now, or automatically once a day
 
 ## Permissions
 
@@ -68,7 +68,7 @@ Open them from the menu bar icon → **Settings…** (⌘,), or by launching the
 
 While an app uses secure keyboard entry, usually for a password field, macOS doesn't pass the shortcuts to AppHop. The menu bar icon dims and its menu shows which app is doing it; in the meantime ⌘⇥ opens the macOS app switcher. Some apps forget to turn it off: leaving the field or quitting the app fixes it.
 
-AppHop connects to the internet only to check for updates: once a day it asks GitHub for the latest release, and nothing else is sent. You can turn this off in Settings → Updates. New versions are downloaded by hand from the release page.
+AppHop connects to the internet only for updates: once a day it asks GitHub if there's a new version, and nothing else is sent. When you install one, it's downloaded from GitHub and installed only if its signature matches. You can turn off the daily check in Settings → Updates.
 
 ## How it works
 
@@ -83,3 +83,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 Copyright (C) 2026 LucaPon
 
 AppHop is free software: you can redistribute it and/or modify it under the terms of the [GNU General Public License v3.0](LICENSE) or (at your option) any later version. It is distributed in the hope that it will be useful, but without any warranty.
+
+AppHop installs updates with [Sparkle](https://sparkle-project.org), released under the MIT license.
