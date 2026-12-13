@@ -2,6 +2,8 @@
 
 A free, open-source window switcher for macOS. Hold **⌥** and press **⇥** to see every open window with a live preview, across all your Spaces, then release **⌥** to jump straight to the one you picked.
 
+![The AppHop switcher](docs/switcher.png)
+
 ## Install
 
 1. Download `AppHop-<version>.dmg` from the [latest release](https://github.com/LucaPon/apphop/releases/latest) and open it.
