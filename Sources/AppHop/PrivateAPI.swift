@@ -8,6 +8,19 @@ struct SpaceLayout {
     var ordered: [CGSSpaceID] = []
     /// The Space currently shown on each display.
     var current: Set<CGSSpaceID> = []
+    /// The Spaces of each display.
+    var displays: [[CGSSpaceID]] = []
+
+    /// While the animation that switches Space runs, macOS still reports the previous Space as the current one,
+    /// but the windows of the next Space are already on screen.
+    mutating func followSwitch(toSpacesOf onScreenWindows: [[CGSSpaceID]]) {
+        let reported = current
+        for spaces in onScreenWindows where !spaces.contains(where: reported.contains) {
+            guard let next = spaces.first, let display = displays.first(where: { $0.contains(next) }) else { continue }
+            current.subtract(display)
+            current.insert(next)
+        }
+    }
 }
 
 /// Undocumented APIs of HIServices and SkyLight, loaded at runtime so that a missing symbol
@@ -93,11 +106,9 @@ enum PrivateAPI {
             if let current = display["Current Space"] as? [String: Any], let id = current["id64"] as? NSNumber {
                 layout.current.insert(id.uint64Value)
             }
-            for space in display["Spaces"] as? [[String: Any]] ?? [] {
-                if let id = space["id64"] as? NSNumber {
-                    layout.ordered.append(id.uint64Value)
-                }
-            }
+            let spaces = (display["Spaces"] as? [[String: Any]] ?? []).compactMap { ($0["id64"] as? NSNumber)?.uint64Value }
+            layout.ordered += spaces
+            layout.displays.append(spaces)
         }
         return layout
     }

@@ -67,6 +67,9 @@ final class WindowStore {
             guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
             MainActor.assumeIsolated { self?.noteActivation(of: app) }
         }
+        center.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.onChange?() }
+        }
 
         for app in NSWorkspace.shared.runningApplications {
             track(app)
@@ -129,7 +132,8 @@ final class WindowStore {
             discover(pid, probeOtherSpaces: false)
         }
 
-        let layout = PrivateAPI.spaceLayout()
+        var layout = PrivateAPI.spaceLayout()
+        layout.followSwitch(toSpacesOf: cgWindows.values.filter { $0.isOnScreen && $0.layer == 0 }.map { PrivateAPI.spaces(of: $0.id) })
         let excluded = Set(Preferences.excludedApps)
         let scope = Preferences.windowScope
         let showMinimized = Preferences.showMinimized
