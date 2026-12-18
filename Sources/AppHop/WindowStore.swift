@@ -36,15 +36,18 @@ final class WindowStore {
     private var recent: [CGWindowID] = []
     private var apps: [pid_t: NSRunningApplication] = [:]
     private var observers: [pid_t: AXObserver] = [:]
+    private var pendingObservers = Set<pid_t>()
     private var systemAgents: [pid_t: Bool] = [:]
     /// Called when windows are minimized, restored, opened or closed, so that an open switcher can follow.
     var onChange: (() -> Void)?
     /// When each window was last minimized or restored, so that an older discovery doesn't undo it.
     private var minimizedChanges: [CGWindowID: Date] = [:]
     private var isStarted = false
+    /// How long after AppHop minimizes a window it may still be on screen, while the animation runs.
+    private static let minimizeAnimationTime: TimeInterval = 2
     private let queue = DispatchQueue(label: "AppHop.discovery", qos: .userInitiated, attributes: .concurrent)
 
-    private static let appNotifications = [kAXFocusedWindowChangedNotification, kAXWindowCreatedNotification]
+    private nonisolated static let appNotifications = [kAXFocusedWindowChangedNotification, kAXWindowCreatedNotification]
     private static let windowNotifications = [
         kAXUIElementDestroyedNotification, kAXTitleChangedNotification,
         kAXWindowMiniaturizedNotification, kAXWindowDeminiaturizedNotification,
@@ -127,9 +130,16 @@ final class WindowStore {
         let ownWindows = Self.ownWindows().filter { cgWindows[$0.key] != nil }
         recent.removeAll { windows[$0] == nil && ownWindows[$0] == nil }
 
+        for pid in apps.keys {
+            createObserver(for: pid)
+        }
         let unknownApps = Set(cgWindows.values.filter { $0.isOnScreen && $0.layer == 0 && windows[$0.id] == nil }.map(\.pid))
-        for pid in unknownApps where apps[pid] != nil {
-            discover(pid, probeOtherSpaces: false)
+        for pid in unknownApps where pid != getpid() {
+            if apps[pid] != nil {
+                discover(pid, probeOtherSpaces: false)
+            } else if let app = NSRunningApplication(processIdentifier: pid) {
+                track(app)
+            }
         }
 
         var layout = PrivateAPI.spaceLayout()
@@ -167,7 +177,13 @@ final class WindowStore {
                 ))
                 continue
             }
-            guard let window = windows[id], let app = apps[window.pid], let cgWindow = cgWindows[id] else { continue }
+            guard var window = windows[id], let app = apps[window.pid], let cgWindow = cgWindows[id] else { continue }
+            // A window on screen isn't minimized, unless AppHop has just started minimizing it.
+            if window.isMinimized, cgWindow.isOnScreen,
+               -(minimizedChanges[id] ?? .distantPast).timeIntervalSinceNow > Self.minimizeAnimationTime {
+                window.isMinimized = false
+                windows[id]?.isMinimized = false
+            }
             guard cgWindow.layer == 0, cgWindow.bounds.width >= 50, cgWindow.bounds.height >= 50 else { continue }
             if let bundleID, app.bundleIdentifier != bundleID { continue }
             if !forApp, let bundleID = app.bundleIdentifier, excluded.contains(bundleID) { continue }
@@ -267,9 +283,7 @@ final class WindowStore {
         let pid = app.processIdentifier
         guard pid != getpid(), app.activationPolicy != .prohibited, !app.isTerminated else { return }
         apps[pid] = app
-        if observers[pid] == nil {
-            createObserver(for: pid)
-        }
+        createObserver(for: pid)
         discover(pid, probeOtherSpaces: true)
     }
 
@@ -299,6 +313,8 @@ final class WindowStore {
         let pid = app.processIdentifier
         if apps[pid] == nil {
             track(app)
+        } else {
+            createObserver(for: pid)
         }
         queue.async { [weak self] in
             guard let window = AX.focusedWindow(of: AXUIElementCreateApplication(pid)),
@@ -364,20 +380,37 @@ final class WindowStore {
 
     private var refcon: UnsafeMutableRawPointer { Unmanaged.passUnretained(self).toOpaque() }
 
+    /// Creating the observer fails while the app is launching or busy: it's retried when the switcher opens
+    /// and when the app is activated, otherwise its windows would never follow minimizing, closing or renaming.
     private func createObserver(for pid: pid_t) {
+        guard observers[pid] == nil, pendingObservers.insert(pid).inserted else { return }
+        nonisolated(unsafe) let refcon = refcon
+        queue.async { [weak self] in
+            let observer = Self.makeObserver(pid: pid, refcon: refcon)
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self?.install(observer, for: pid) }
+            }
+        }
+    }
+
+    private nonisolated static func makeObserver(pid: pid_t, refcon: UnsafeMutableRawPointer) -> AXObserver? {
         var created: AXObserver?
         let callback: AXObserverCallback = { _, element, notification, refcon in
             guard let refcon else { return }
             let store = Unmanaged<WindowStore>.fromOpaque(refcon).takeUnretainedValue()
             MainActor.assumeIsolated { store.handle(notification as String, element: element) }
         }
-        guard AXObserverCreate(pid, callback, &created) == .success, let observer = created else { return }
-
+        guard AXObserverCreate(pid, callback, &created) == .success, let observer = created else { return nil }
         let appElement = AXUIElementCreateApplication(pid)
-        for name in Self.appNotifications {
-            // Fails while the app is still launching: it will be retried on the next track().
-            guard AXObserverAddNotification(observer, appElement, name as CFString, refcon) == .success else { return }
+        for name in appNotifications {
+            guard AXObserverAddNotification(observer, appElement, name as CFString, refcon) == .success else { return nil }
         }
+        return observer
+    }
+
+    private func install(_ observer: AXObserver?, for pid: pid_t) {
+        pendingObservers.remove(pid)
+        guard let observer, apps[pid] != nil, observers[pid] == nil else { return }
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
         observers[pid] = observer
         for window in windows.values where window.pid == pid {
