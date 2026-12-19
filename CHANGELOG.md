@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1
+
+- Windows of an app that was busy when AppHop started, for example at login, no longer go missing from the switcher.
+- While switching Space, the switcher shows the windows of the Space you're going to.
+
 ## 1.0.0
 
 First release.
